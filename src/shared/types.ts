@@ -117,6 +117,10 @@ export interface HubModel {
   owned_by: string
   last_ok: boolean | null
   last_latency_ms: number | null
+  /** 供应商显示名(由 /v1/providers 的 endpoint 翻译而来,如 火山方舟 / MiniMax) */
+  provider?: string
+  /** 供应商原始 endpoint(鼠标悬停可看) */
+  endpoint?: string
 }
 
 export interface SaveConfigResult {

@@ -170,10 +170,11 @@ function fmtTime(t: number): string {
             :key="m.id"
             class="chip-btn hub-chip"
             :class="{ active: cfg.model.model === m.id && cfg.model.baseURL === hub.baseURL }"
-            :title="m.id"
+            :title="m.id + (m.endpoint ? '\n' + m.endpoint : '')"
             @click="applyHubModel(m)"
           >
             <span class="hub-dot" :class="m.last_ok === false ? 'bad' : m.last_ok === true ? 'good' : ''"></span>
+            <span v-if="m.provider" class="hub-provider">{{ m.provider }}</span>
             {{ m.display_name }}
             <span v-if="m.last_latency_ms" class="hub-lat">{{ m.last_latency_ms }}ms</span>
           </button>
@@ -218,7 +219,7 @@ function fmtTime(t: number): string {
 
     <section class="card">
       <h2>聊天人设</h2>
-      <p class="hint">填得越具体,推荐的回复越贴合你。全部可留空。</p>
+      <p class="hint">这些是你自己填的<b>固定设定</b>(不是 AI 自动判断的),填得越具体回复越贴合;全部留空时,AI 会根据聊天内容自行推断对方身份与关系。</p>
       <div class="grid-2">
         <div class="field">
           <label>我是谁</label>
@@ -534,6 +535,14 @@ function fmtTime(t: number): string {
 .hub-lat {
   font-size: 11px;
   color: var(--text-faint);
+}
+.hub-provider {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: var(--surface-3);
+  padding: 1px 6px;
+  border-radius: 4px;
 }
 .manual-title {
   font-size: 12px;

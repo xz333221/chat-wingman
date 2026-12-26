@@ -40,6 +40,15 @@ describe('buildPromptMessages', () => {
     expect(out[1].content).not.toContain('消息0')
     expect(out[1].content).toContain('消息49')
   })
+
+  it('人设全部留空时提示模型自行判断', () => {
+    const out = buildPromptMessages(msgs, {
+      persona: { myIdentity: '', otherIdentity: '', relation: '', style: '', taboo: '' },
+      replyCount: 3
+    })
+    expect(out[1].content).toContain('没有预设人设')
+    expect(out[1].content).toContain('自行判断')
+  })
 })
 
 describe('parseSuggestResult', () => {

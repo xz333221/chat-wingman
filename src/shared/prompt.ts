@@ -46,8 +46,11 @@ export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions
   if (p.taboo) personaLines.push(`- 禁忌: ${p.taboo}`)
   if (personaLines.length) {
     parts.push('')
-    parts.push('【人设信息】')
+    parts.push('【人设信息】(用户固定设定,优先遵守)')
     parts.push(...personaLines)
+  } else {
+    parts.push('')
+    parts.push('【人设信息】用户没有预设人设,请根据聊天记录自行判断双方的身份、关系和当前氛围,再决定合适的语气。')
   }
 
   const n = Math.max(1, Math.min(5, opts.replyCount || 3))

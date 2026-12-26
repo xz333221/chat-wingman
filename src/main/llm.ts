@@ -1,6 +1,6 @@
 import { net } from 'electron'
 import type { ChatCompletionMessage } from '../shared/prompt'
-import { chatCompletionsUrl } from '../shared/modelEndpoint'
+import { chatCompletionsUrl, providerLabelFromEndpoint } from '../shared/modelEndpoint'
 import type { HubModel, ModelConfig } from '../shared/types'
 
 /**
@@ -70,7 +70,7 @@ export async function testModel(
   }
 }
 
-/** 从 AI 模型中心(OpenAI 兼容 /models)拉取可用模型列表 */
+/** 从 AI 模型中心(OpenAI 兼容 /models + /providers)拉取可用模型列表,并带上供应商显示名 */
 export async function fetchHubModels(
   baseURL: string,
   apiKey: string
@@ -78,24 +78,57 @@ export async function fetchHubModels(
   const base = (baseURL || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '')
   if (!base) return { ok: false, error: '请先填写模型中心地址' }
   if (!apiKey?.trim()) return { ok: false, error: '请先填写模型中心密钥(ak_...)' }
+  const headers = { Authorization: `Bearer ${apiKey.trim()}` }
   try {
-    const res = await net.fetch(`${base}/models`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${apiKey.trim()}` }
-    })
-    const text = await res.text()
-    if (!res.ok) return { ok: false, error: `拉取失败 ${res.status}: ${text.slice(0, 200)}` }
+    const [mRes, pRes] = await Promise.all([
+      net.fetch(`${base}/models`, { method: 'GET', headers }),
+      net.fetch(`${base}/providers`, { method: 'GET', headers }).catch(() => null)
+    ])
+    const text = await mRes.text()
+    if (!mRes.ok) return { ok: false, error: `拉取失败 ${mRes.status}: ${text.slice(0, 200)}` }
     const data = JSON.parse(text)
     const arr = Array.isArray(data?.data) ? data.data : []
-    const models: HubModel[] = arr
-      .filter((m: any) => m && typeof m.id === 'string')
-      .map((m: any) => ({
+
+    // /v1/providers 只给 endpoint,翻译成供应商显示名后按模型 id 归组
+    const provByModel = new Map<string, { labels: string[]; endpoints: string[] }>()
+    if (pRes && pRes.ok) {
+      try {
+        const pd: any = await pRes.json()
+        for (const p of Array.isArray(pd?.data) ? pd.data : []) {
+          const endpoint = String(p?.endpoint || '')
+          const label = providerLabelFromEndpoint(endpoint) || String(p?.plan_names?.[0] || '')
+          for (const mid of Array.isArray(p?.models) ? p.models : []) {
+            const entry = provByModel.get(mid) || { labels: [], endpoints: [] }
+            if (label && !entry.labels.includes(label)) entry.labels.push(label)
+            if (endpoint && !entry.endpoints.includes(endpoint)) entry.endpoints.push(endpoint)
+            provByModel.set(mid, entry)
+          }
+        }
+      } catch {
+        /* providers 拿不到就只显示模型名 */
+      }
+    }
+
+    const seen = new Set<string>()
+    const models: HubModel[] = []
+    for (const m of arr) {
+      if (!m || typeof m.id !== 'string' || seen.has(m.id)) continue
+      seen.add(m.id)
+      const pv = provByModel.get(m.id)
+      models.push({
         id: m.id,
         display_name: m.display_name || m.name || m.id,
         owned_by: m.owned_by || '',
         last_ok: typeof m.last_ok === 'boolean' ? m.last_ok : null,
-        last_latency_ms: typeof m.last_latency_ms === 'number' ? m.last_latency_ms : null
-      }))
+        last_latency_ms: typeof m.last_latency_ms === 'number' ? m.last_latency_ms : null,
+        provider: pv?.labels.length
+          ? pv.labels.join(' / ')
+          : m.owned_by && m.owned_by !== 'ai-model-hub'
+            ? String(m.owned_by)
+            : '',
+        endpoint: pv?.endpoints[0] || ''
+      })
+    }
     return { ok: true, models }
   } catch (e: any) {
     return { ok: false, error: e?.message || String(e) }
