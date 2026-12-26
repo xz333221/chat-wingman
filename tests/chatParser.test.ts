@@ -5,6 +5,7 @@ import {
   mergeMessageBatches,
   normalizeOcrText,
   parseChatFromLines,
+  parsePastedTranscript,
   tailMessages
 } from '../src/shared/chatParser'
 import type { ChatMessage, OcrLine } from '../src/shared/types'
@@ -170,6 +171,30 @@ describe('mergeMessageBatches(滚动截屏合并)', () => {
   it('dedupeConsecutive 去掉连续重复', () => {
     const list = [msg('小明'), msg('小明'), msg('在吗'), msg('在吗'), msg('在吗', 'me')]
     expect(dedupeConsecutive(list)).toEqual([msg('小明'), msg('在吗'), msg('在吗', 'me')])
+  })
+})
+
+describe('parsePastedTranscript(手动粘贴)', () => {
+  it('解析「对方: / 我:」结构化文本', () => {
+    const r = parsePastedTranscript('对方: 周末有空吗\n我: 看情况\n对方: 想约你吃饭')
+    expect(r.structured).toBe(true)
+    expect(r.messages).toEqual([
+      { side: 'them', text: '周末有空吗' },
+      { side: 'me', text: '看情况' },
+      { side: 'them', text: '想约你吃饭' }
+    ])
+  })
+
+  it('没有前缀时视为原文(structured=false)', () => {
+    const r = parsePastedTranscript('小明 12:30\n周末有空吗\n\n我 12:31\n有啊')
+    expect(r.structured).toBe(false)
+    expect(r.messages.length).toBeGreaterThan(0)
+  })
+
+  it('续行接到上一条', () => {
+    const r = parsePastedTranscript('对方: 今天加班\n好累\n我: 辛苦了')
+    expect(r.structured).toBe(true)
+    expect(r.messages[0]).toEqual({ side: 'them', text: '今天加班\n好累' })
   })
 })
 

@@ -8,7 +8,10 @@ const autoPaste = ref(true)
 const toast = ref('')
 const showTranscript = ref(false)
 const showShot = ref(false)
+const pasteMode = ref(false)
+const pasteText = ref('')
 let offState: (() => void) | undefined
+let offOpenPaste: (() => void) | undefined
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 function flash(msg: string): void {
@@ -26,12 +29,18 @@ onMounted(async () => {
     state.value = s
     if (s.stage !== 'done') showTranscript.value = false
     if (s.stage !== 'done' && s.stage !== 'error') showShot.value = false
+    // 开始识别 / 思考时,退出粘贴输入界面让结果露出来
+    if (s.stage === 'capturing' || s.stage === 'thinking') pasteMode.value = false
+  })
+  offOpenPaste = window.wingman.onOpenPaste(() => {
+    void enterPasteMode()
   })
   window.addEventListener('keydown', onKey)
 })
 
 onBeforeUnmount(() => {
   offState?.()
+  offOpenPaste?.()
   window.removeEventListener('keydown', onKey)
 })
 
@@ -73,6 +82,37 @@ async function loadMore(): Promise<void> {
   await window.wingman.loadMore()
 }
 
+/** 进入「手动粘贴聊天记录」输入界面;剪贴板里有文字就自动带进来 */
+async function enterPasteMode(): Promise<void> {
+  pasteMode.value = true
+  try {
+    const t = await window.wingman.readClipboard()
+    if (t && t.trim()) pasteText.value = t
+  } catch {
+    /* ignore */
+  }
+}
+
+function closePaste(): void {
+  pasteMode.value = false
+}
+
+async function pasteFromClipboard(): Promise<void> {
+  const t = await window.wingman.readClipboard()
+  if (t && t.trim()) {
+    pasteText.value = t
+    flash('已从剪贴板读取')
+  } else {
+    flash('剪贴板里没有文字')
+  }
+}
+
+async function submitPaste(): Promise<void> {
+  const t = pasteText.value.trim()
+  if (!t) return
+  await window.wingman.suggestText(t)
+}
+
 const busy = computed(() => state.value.stage === 'capturing' || state.value.stage === 'thinking')
 const appLabel = computed(() => state.value.app || '')
 </script>
@@ -111,6 +151,25 @@ const appLabel = computed(() => state.value.app || '')
     </header>
 
     <main class="body">
+      <!-- 手动粘贴聊天记录 -->
+      <section v-if="pasteMode" class="paste-view">
+        <div class="paste-head">
+          <span class="paste-title">粘贴聊天记录</span>
+          <button class="shot-btn" @click="pasteFromClipboard">从剪贴板读取</button>
+        </div>
+        <textarea
+          v-model="pasteText"
+          class="paste-area"
+          spellcheck="false"
+          placeholder="把聊天记录粘贴到这里(Ctrl+V)。&#10;&#10;· 可以直接粘贴从微信/QQ 复制的原文;&#10;· 也可以写成「对方: xxx」「我: xxx」一行一条,更准。"
+        />
+        <div class="paste-actions">
+          <button class="ghost-btn" @click="closePaste">返回</button>
+          <button class="primary-btn" :disabled="!pasteText.trim()" @click="submitPaste">生成回复</button>
+        </div>
+      </section>
+
+      <template v-else>
       <!-- 空闲 -->
       <section v-if="state.stage === 'idle'" class="state-idle">
         <div class="idle-ring">
@@ -119,6 +178,7 @@ const appLabel = computed(() => state.value.app || '')
         <h2 class="idle-title">按快捷键识别当前聊天</h2>
         <p class="idle-desc">打开任意聊天窗口,按一下快捷键,军师帮你想好怎么回。</p>
         <button class="primary-btn" @click="capture">立即识别</button>
+        <button class="ghost-btn" @click="enterPasteMode">粘贴聊天记录</button>
       </section>
 
       <!-- 识别中 / 思考中 -->
@@ -204,16 +264,26 @@ const appLabel = computed(() => state.value.app || '')
         <div class="meta-line">
           <span v-if="state.elapsedMs">用时 {{ (state.elapsedMs / 1000).toFixed(1) }}s</span>
           <span v-if="state.title" class="meta-title">{{ state.title }}</span>
-          <button class="shot-btn" :disabled="busy" title="自动向上翻聊天记录,多截几张,把更早的对话也带上" @click="loadMore">
+          <button
+            v-if="!state.manual"
+            class="shot-btn"
+            :disabled="busy"
+            title="自动向上翻聊天记录,多截几张,把更早的对话也带上"
+            @click="loadMore"
+          >
             ↑ 加载更多上下文
           </button>
         </div>
+      </template>
       </template>
     </main>
 
     <footer class="footer">
       <span class="footer-hint">按 <span class="kbd small">{{ hotkey }}</span> 随时重新识别</span>
-      <span v-if="toast" class="toast">{{ toast }}</span>
+      <span class="footer-right">
+        <button class="footer-link" @click="enterPasteMode">粘贴文本</button>
+        <span v-if="toast" class="toast">{{ toast }}</span>
+      </span>
     </footer>
   </div>
 </template>
@@ -660,6 +730,65 @@ const appLabel = computed(() => state.value.app || '')
   background: var(--surface);
   font-size: 11px;
   color: var(--text-faint);
+}
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.footer-link {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.footer-link:hover {
+  color: var(--accent);
+  background: var(--surface-3);
+}
+
+/* 手动粘贴聊天记录 */
+.paste-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.paste-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.paste-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.paste-area {
+  flex: 1;
+  min-height: 220px;
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  user-select: text;
+}
+.paste-area::placeholder {
+  color: var(--text-faint);
+}
+.paste-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .footer-hint {
   display: flex;

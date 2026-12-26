@@ -95,6 +95,8 @@ export interface PanelState {
   imagePaths?: string[]
   /** 识别用的截图(data URL,面板内预览用) */
   screenshots?: string[]
+  /** 来自「手动粘贴聊天记录」模式(没有截图、不能加载更多上下文) */
+  manual?: boolean
 }
 
 export interface HistoryItem {

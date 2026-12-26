@@ -15,6 +15,8 @@ const api = {
   getState: (): Promise<PanelState> => ipcRenderer.invoke('wingman:get-state'),
   capture: (): Promise<boolean> => ipcRenderer.invoke('wingman:capture'),
   loadMore: (): Promise<boolean> => ipcRenderer.invoke('wingman:load-more'),
+  suggestText: (text: string): Promise<boolean> => ipcRenderer.invoke('wingman:suggest-text', text),
+  readClipboard: (): Promise<string> => ipcRenderer.invoke('wingman:read-clipboard'),
   hidePanel: (): Promise<void> => ipcRenderer.invoke('wingman:hide-panel'),
   openShot: (filePath: string): Promise<void> => ipcRenderer.invoke('wingman:open-shot', filePath),
   openShotDir: (): Promise<void> => ipcRenderer.invoke('wingman:open-shot-dir'),
@@ -33,6 +35,11 @@ const api = {
     const listener = (_e: unknown, state: PanelState): void => cb(state)
     ipcRenderer.on('wingman:state', listener)
     return () => ipcRenderer.removeListener('wingman:state', listener)
+  },
+  onOpenPaste: (cb: () => void): (() => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('wingman:open-paste', listener)
+    return () => ipcRenderer.removeListener('wingman:open-paste', listener)
   }
 }
 

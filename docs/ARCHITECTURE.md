@@ -104,7 +104,7 @@ sequenceDiagram
 
 - **面板窗口**: 420×640,无边框透明,置顶(`screen-saver` 层级),`skipTaskbar`,`showInactive()` 不抢焦点;关闭即隐藏
 - **设置窗口**: 760×700,普通窗口,`#/settings` 路由
-- **托盘**: 左键 = 识别当前聊天;右键 = 菜单(识别 / 设置 / 退出)
+- **托盘**: 左键 = 识别当前聊天;右键 = 菜单(识别 / 手动粘贴聊天记录 / 设置 / 退出)
 - **IPC 通道**:
   - `wingman:get-config` / `wingman:set-config`(保存后重注册快捷键)
   - `wingman:get-state` / `wingman:capture` / `wingman:hide-panel`

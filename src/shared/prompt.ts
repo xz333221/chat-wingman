@@ -7,6 +7,8 @@ export interface PromptOptions {
   persona: PersonaConfig
   replyCount: number
   maxContextMessages?: number
+  /** 手动粘贴的原始聊天记录(不走 messages → transcript 的拼接) */
+  rawTranscript?: string
 }
 
 export interface ChatCompletionMessage {
@@ -15,7 +17,7 @@ export interface ChatCompletionMessage {
 }
 
 const SYSTEM_PROMPT = `你是一位顶级的聊天军师,专门帮用户"看起来特别会聊天"。
-用户会给你一段从聊天窗口里 OCR 识别出来的对话记录(可能有错字、界面杂讯、说话人判断不准的情况,请自行理解意图)。
+用户会给你一段聊天记录:可能是从聊天窗口 OCR 识别出来的(可能有错字、界面杂讯、说话人判断不准),也可能是用户直接从聊天软件复制粘贴的原文(可能带昵称、时间)。请自行分辨谁是谁,理解对方意图。
 你的任务:站在"我"的角度,给出可以直接发送的回复建议。
 
 要求:
@@ -27,14 +29,19 @@ const SYSTEM_PROMPT = `你是一位顶级的聊天军师,专门帮用户"看起�
 {"analysis":"...","replies":[{"style":"高情商","text":"..."}]}`
 
 export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions): ChatCompletionMessage[] {
+  const rawTranscript = (opts.rawTranscript || '').trim().slice(-6000)
   const max = opts.maxContextMessages ?? 24
   const recent = tailMessages(messages, max)
-  const transcript = buildTranscript(recent)
+  const transcript = rawTranscript || buildTranscript(recent)
 
   const parts: string[] = []
   parts.push(`【聊天软件】${opts.app || '未知'}`)
   if (opts.title) parts.push(`【窗口标题】${opts.title}`)
-  parts.push('【聊天记录】(左=对方,右=我;OCR 可能有误差)')
+  parts.push(
+    rawTranscript
+      ? '【聊天记录】(用户从聊天软件复制的原文,可能带昵称、时间等,请自行分辨谁是谁)'
+      : '【聊天记录】(左=对方,右=我;OCR 可能有误差)'
+  )
   parts.push(transcript || '(空)')
 
   const p = opts.persona

@@ -152,6 +152,38 @@ export function mergeMessageBatches(existing: ChatMessage[], batch: ChatMessage[
   return [...batch, ...existing]
 }
 
+/**
+ * 解析手动粘贴的聊天记录。
+ * 支持两种写法:
+ *  - 结构化:「对方: xxx」「我: xxx」一行一条(多行续写会接到上一条后面)
+ *  - 原文:从微信/QQ 直接复制的文本(带昵称、时间等) → structured=false,原样交给模型理解
+ */
+export function parsePastedTranscript(text: string): { structured: boolean; messages: ChatMessage[] } {
+  const lines = (text || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
+  const out: ChatMessage[] = []
+  let prefixed = 0
+  for (const line of lines) {
+    const me = line.match(/^(?:我|me)\s*[:：]\s*(.*)$/i)
+    const them = line.match(/^(?:对方|他|她|them|other)\s*[:：]\s*(.*)$/i)
+    if (me && me[1].trim()) {
+      out.push({ side: 'me', text: me[1].trim() })
+      prefixed++
+      continue
+    }
+    if (them && them[1].trim()) {
+      out.push({ side: 'them', text: them[1].trim() })
+      prefixed++
+      continue
+    }
+    if (out.length) out[out.length - 1].text += '\n' + line
+    else out.push({ side: 'them', text: line })
+  }
+  return { structured: prefixed > 0, messages: out }
+}
+
 /** 去掉连续重复的相同消息(合并兜底) */
 export function dedupeConsecutive(messages: ChatMessage[]): ChatMessage[] {
   const out: ChatMessage[] = []

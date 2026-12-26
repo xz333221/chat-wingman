@@ -7,7 +7,13 @@ import { captureAndOcr, pasteToWindow, scrollWindow } from './capture'
 import { addHistory, clearHistory, loadConfig, loadHistory, saveConfig } from './config'
 import { chatComplete, fetchHubModels, testModel } from './llm'
 import { friendlyAppName } from '../shared/defaults'
-import { buildTranscript, dedupeConsecutive, mergeMessageBatches, parseChatFromLines } from '../shared/chatParser'
+import {
+  buildTranscript,
+  dedupeConsecutive,
+  mergeMessageBatches,
+  parseChatFromLines,
+  parsePastedTranscript
+} from '../shared/chatParser'
 import { isModelConfigured } from '../shared/modelEndpoint'
 import { buildPromptMessages, parseSuggestResult } from '../shared/prompt'
 import type { ModelConfig, PanelState, SaveConfigResult, WingmanConfig, ZenModelOption } from '../shared/types'
@@ -401,6 +407,75 @@ async function loadMoreContext(): Promise<void> {
   }
 }
 
+/** 手动粘贴聊天记录模式:不走截图,直接用粘贴的文本问模型 */
+async function runManualSuggest(text: string): Promise<void> {
+  if (busy) return
+  const rawText = String(text || '').trim()
+  if (!rawText) return
+  busy = true
+  try {
+    const cfg = loadConfig()
+    const parsed = parsePastedTranscript(rawText)
+    const structured = parsed.structured
+    const messages = structured ? parsed.messages : []
+    showPanel()
+    if (!isModelConfigured(cfg.model)) {
+      broadcastState({
+        stage: 'error',
+        manual: true,
+        app: '手动粘贴',
+        messages,
+        needSetup: true,
+        error: '还没有配置 AI 模型。点右上角「设置」填好模型接口后即可使用。'
+      })
+      return
+    }
+    broadcastState({ stage: 'thinking', manual: true, app: '手动粘贴', messages, message: '军师正在思考…' })
+    const t0 = Date.now()
+    const raw = await chatComplete(
+      cfg.model,
+      buildPromptMessages(messages, {
+        app: '手动粘贴的聊天记录',
+        persona: cfg.persona,
+        replyCount: cfg.replyCount,
+        maxContextMessages: Math.max(cfg.maxContextMessages, 60),
+        rawTranscript: structured ? undefined : rawText
+      })
+    )
+    const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
+    if (!result.replies.length) {
+      broadcastState({ stage: 'error', manual: true, app: '手动粘贴', messages, error: '模型返回的内容无法解析为回复建议,请重试。' })
+      return
+    }
+    broadcastState({
+      stage: 'done',
+      manual: true,
+      app: '手动粘贴',
+      messages,
+      analysis: result.analysis,
+      replies: result.replies,
+      elapsedMs: Date.now() - t0
+    })
+    addHistory({
+      time: Date.now(),
+      app: '手动粘贴',
+      transcript: structured ? buildTranscript(messages) : rawText,
+      analysis: result.analysis,
+      replies: result.replies
+    })
+  } catch (e: any) {
+    broadcastState({ stage: 'error', manual: true, app: '手动粘贴', error: e?.message || String(e) })
+  } finally {
+    busy = false
+  }
+}
+
+/** 显示面板并切到「手动粘贴聊天记录」输入界面 */
+function openPasteMode(): void {
+  showPanel()
+  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('wingman:open-paste')
+}
+
 function importZenModels(): ZenModelOption[] {
   try {
     const p = join(homedir(), '.zen-gitsync', 'config.json')
@@ -439,6 +514,11 @@ function setupIpc(): void {
     void loadMoreContext()
     return true
   })
+  ipcMain.handle('wingman:suggest-text', (_e, text: string) => {
+    void runManualSuggest(text)
+    return true
+  })
+  ipcMain.handle('wingman:read-clipboard', () => clipboard.readText())
   ipcMain.handle('wingman:hide-panel', () => {
     panelWin?.hide()
   })
@@ -493,6 +573,7 @@ function createTray(): void {
     tray?.setContextMenu(
       Menu.buildFromTemplate([
         { label: `识别当前聊天 (${cfg.hotkey})`, click: () => void runCaptureFlow() },
+        { label: '手动粘贴聊天记录…', click: () => openPasteMode() },
         { label: '设置…', click: () => createSettingsWindow() },
         { type: 'separator' },
         {
@@ -537,6 +618,39 @@ if (!gotLock) {
     if (process.env.WINGMAN_SMOKE) {
       const delay = Number(process.env.WINGMAN_SMOKE_DELAY_MS || 3000)
       setTimeout(() => void runCaptureFlow(), delay)
+    }
+    // 开发用冒烟测试钩子:WINGMAN_SMOKE_PASTE_FILE=文本文件路径 → 打开粘贴界面 → 填入 → 生成回复 → 截图退出
+    const pasteFile = process.env.WINGMAN_SMOKE_PASTE_FILE
+    if (pasteFile) {
+      setTimeout(async () => {
+        try {
+          const text = readFileSync(pasteFile, 'utf8')
+          openPasteMode()
+          await new Promise((r) => setTimeout(r, 600))
+          await panelWin!.webContents.executeJavaScript(
+            `(() => { const ta = document.querySelector('.paste-area'); if (!ta) return false; ta.value = ${JSON.stringify(text)}; ta.dispatchEvent(new Event('input')); return true })()`
+          )
+          await new Promise((r) => setTimeout(r, 300))
+          await panelWin!.webContents.executeJavaScript(
+            "(() => { const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '生成回复'); if (b) b.click(); return !!b })()"
+          )
+          const t0 = Date.now()
+          while (Date.now() - t0 < 40000) {
+            await new Promise((r) => setTimeout(r, 400))
+            if (lastState.stage === 'done' || lastState.stage === 'error') break
+          }
+          await new Promise((r) => setTimeout(r, 400))
+          const shotPath = process.env.WINGMAN_SMOKE_PANEL_SHOT
+          if (shotPath) {
+            const img = await panelWin!.webContents.capturePage()
+            writeFileSync(shotPath, img.toPNG())
+          }
+        } catch {
+          /* ignore */
+        }
+        quitting = true
+        app.quit()
+      }, 2500)
     }
     if (process.env.WINGMAN_SMOKE_SETTINGS) {
       setTimeout(() => {

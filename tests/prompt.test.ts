@@ -41,6 +41,17 @@ describe('buildPromptMessages', () => {
     expect(out[1].content).toContain('消息49')
   })
 
+  it('rawTranscript 原样作为聊天记录并换说明', () => {
+    const out = buildPromptMessages([], {
+      persona: { myIdentity: '', otherIdentity: '', relation: '', style: '', taboo: '' },
+      replyCount: 3,
+      rawTranscript: '小明 12:30\n周末有空吗\n我 12:31\n看情况'
+    })
+    expect(out[1].content).toContain('小明 12:30')
+    expect(out[1].content).toContain('周末有空吗')
+    expect(out[1].content).toContain('复制')
+  })
+
   it('人设全部留空时提示模型自行判断', () => {
     const out = buildPromptMessages(msgs, {
       persona: { myIdentity: '', otherIdentity: '', relation: '', style: '', taboo: '' },
