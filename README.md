@@ -20,6 +20,7 @@
 
 - 🖥️ 悬浮推荐面板:无边框置顶,不抢焦点,按 `Esc` 隐藏
 - 🔍 Windows 原生 OCR(`Windows.Media.Ocr`,离线、免安装、中文可用)
+- 🏢 **AI 模型中心**:设置页填「模型中心地址 + 中心密钥」→ 拉取模型列表 → 点一下接入(`ai.flowdash.cn` 的 `/v1/models`),不用再单独配各家供应商 Key
 - 🧠 任意 OpenAI 兼容接口(DeepSeek / OpenAI / 通义 / Ollama / …),可在设置里一键测试连接
 - 🎭 人设配置:我是谁 / 对方是谁 / 关系场景 / 风格偏好 / 禁忌
 - 📋 一键复制 / 自动粘贴到聊天窗口
@@ -43,8 +44,11 @@ npm run dev        # 开发模式(热重载)
 > 若 `npm install` 时 Electron 二进制下载失败,可设置镜像:
 > `set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 后重试。
 
-首次启动会弹出设置页,填好 **接口地址 / API Key / 模型名** 并点「测试连接」即可。
-如果你本机装了 [zen-gitsync](https://github.com/xz333221/zen-gitsync),设置页底部会列出它的模型配置,点一下自动填入。
+首次启动会弹出设置页:
+
+- **推荐**:在「AI 模型中心」块填中心地址(`https://ai.flowdash.cn/v1`)和中心密钥(`ak_...`),点「拉取模型列表」,点一下想要的模型即接入
+- 也可以手动填 **接口地址 / API Key / 模型名** 并点「测试连接」
+- 如果你本机装了 [zen-gitsync](https://github.com/xz333221/zen-gitsync),设置页底部会列出它的模型配置,点一下自动填入
 
 ### 使用
 

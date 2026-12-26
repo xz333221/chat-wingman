@@ -110,6 +110,15 @@ export interface ZenModelOption {
   isDefault?: boolean
 }
 
+/** AI 模型中心(/v1/models)返回的模型项 */
+export interface HubModel {
+  id: string
+  display_name: string
+  owned_by: string
+  last_ok: boolean | null
+  last_latency_ms: number | null
+}
+
 export interface SaveConfigResult {
   ok: boolean
   hotkeyError?: string

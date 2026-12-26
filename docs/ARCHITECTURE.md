@@ -90,9 +90,12 @@ sequenceDiagram
 
 ### 4. 模型调用 (`src/main/llm.ts`)
 
+- 用 Electron 的 `net.fetch`(Chromium 网络栈,走系统证书库)而不是 Node 全局 `fetch` ——
+  `ai.flowdash.cn` 只下发叶子证书,Node fetch 会报 `unable to get local issuer certificate`
 - OpenAI 兼容 `POST {baseURL}/chat/completions`,`stream: false`
 - 90s 超时(AbortController),错误信息截断后回传面板
 - `testModel`: 发一条极短消息验证连通性
+- `fetchHubModels`: 调 `GET {中心地址}/models` 拉取模型中心(`ai.flowdash.cn`)的可用模型列表,设置页点选即接入
 
 ### 5. 窗口与 IPC (`src/main/index.ts`)
 
@@ -103,7 +106,7 @@ sequenceDiagram
   - `wingman:get-config` / `wingman:set-config`(保存后重注册快捷键)
   - `wingman:get-state` / `wingman:capture` / `wingman:hide-panel`
   - `wingman:copy` / `wingman:paste`
-  - `wingman:test-model` / `wingman:import-zen-models`
+  - `wingman:test-model` / `wingman:hub-models`(拉模型中心模型列表)/ `wingman:import-zen-models`
   - `wingman:get-history` / `wingman:clear-history`
   - 事件 `wingman:state` → 面板
 

@@ -1,10 +1,10 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { captureAndOcr, pasteToWindow } from './capture'
 import { addHistory, clearHistory, loadConfig, loadHistory, saveConfig } from './config'
-import { chatComplete, testModel } from './llm'
+import { chatComplete, fetchHubModels, testModel } from './llm'
 import { friendlyAppName } from '../shared/defaults'
 import { buildTranscript, parseChatFromLines } from '../shared/chatParser'
 import { isModelConfigured } from '../shared/modelEndpoint'
@@ -292,6 +292,9 @@ function setupIpc(): void {
     return { pasted: ok }
   })
   ipcMain.handle('wingman:test-model', (_e, model: ModelConfig) => testModel(model))
+  ipcMain.handle('wingman:hub-models', (_e, payload: { baseURL: string; apiKey: string }) =>
+    fetchHubModels(payload?.baseURL || '', payload?.apiKey || '')
+  )
   ipcMain.handle('wingman:get-history', () => loadHistory())
   ipcMain.handle('wingman:clear-history', () => {
     clearHistory()
@@ -359,7 +362,25 @@ if (!gotLock) {
       setTimeout(() => void runCaptureFlow(), delay)
     }
     if (process.env.WINGMAN_SMOKE_SETTINGS) {
-      setTimeout(() => createSettingsWindow(), 500)
+      setTimeout(() => {
+        const w = createSettingsWindow()
+        // 开发用:把设置页截图存盘后退出(窗口被遮挡也能截到)
+        const shotPath = process.env.WINGMAN_SMOKE_SHOT
+        if (shotPath) {
+          w.webContents.once('did-finish-load', () => {
+            setTimeout(async () => {
+              try {
+                const img = await w.webContents.capturePage()
+                writeFileSync(shotPath, img.toPNG())
+              } catch {
+                /* ignore */
+              }
+              quitting = true
+              app.quit()
+            }, 2500)
+          })
+        }
+      }, 500)
     }
   })
 

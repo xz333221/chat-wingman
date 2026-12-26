@@ -1,7 +1,13 @@
+import { net } from 'electron'
 import type { ChatCompletionMessage } from '../shared/prompt'
 import { chatCompletionsUrl } from '../shared/modelEndpoint'
-import type { ModelConfig } from '../shared/types'
+import type { HubModel, ModelConfig } from '../shared/types'
 
+/**
+ * 用 Electron 的 net.fetch(Chromium 网络栈,走系统证书库)而不是 Node 的全局 fetch:
+ * 部分站点(如 ai.flowdash.cn)只下发了叶子证书,Node 的 fetch 会报 unable to get local issuer certificate,
+ * net.fetch 则会像浏览器一样正常补全证书链。
+ */
 export async function chatComplete(
   model: ModelConfig,
   messages: ChatCompletionMessage[],
@@ -17,7 +23,7 @@ export async function chatComplete(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 90000)
   try {
-    const res = await fetch(url, {
+    const res = await net.fetch(url, {
       method: 'POST',
       headers,
       signal: controller.signal,
@@ -61,5 +67,37 @@ export async function testModel(
     return { ok: true, ms: Date.now() - t0, reply: reply.trim().slice(0, 60) }
   } catch (e: any) {
     return { ok: false, ms: Date.now() - t0, error: e?.message || String(e) }
+  }
+}
+
+/** 从 AI 模型中心(OpenAI 兼容 /models)拉取可用模型列表 */
+export async function fetchHubModels(
+  baseURL: string,
+  apiKey: string
+): Promise<{ ok: boolean; models?: HubModel[]; error?: string }> {
+  const base = (baseURL || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '')
+  if (!base) return { ok: false, error: '请先填写模型中心地址' }
+  if (!apiKey?.trim()) return { ok: false, error: '请先填写模型中心密钥(ak_...)' }
+  try {
+    const res = await net.fetch(`${base}/models`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey.trim()}` }
+    })
+    const text = await res.text()
+    if (!res.ok) return { ok: false, error: `拉取失败 ${res.status}: ${text.slice(0, 200)}` }
+    const data = JSON.parse(text)
+    const arr = Array.isArray(data?.data) ? data.data : []
+    const models: HubModel[] = arr
+      .filter((m: any) => m && typeof m.id === 'string')
+      .map((m: any) => ({
+        id: m.id,
+        display_name: m.display_name || m.name || m.id,
+        owned_by: m.owned_by || '',
+        last_ok: typeof m.last_ok === 'boolean' ? m.last_ok : null,
+        last_latency_ms: typeof m.last_latency_ms === 'number' ? m.last_latency_ms : null
+      }))
+    return { ok: true, models }
+  } catch (e: any) {
+    return { ok: false, error: e?.message || String(e) }
   }
 }

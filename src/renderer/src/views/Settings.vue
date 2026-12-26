@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import type { HistoryItem, WingmanConfig, ZenModelOption } from '@shared/types'
+import type { HistoryItem, HubModel, WingmanConfig, ZenModelOption } from '@shared/types'
 
 const cfg = reactive<WingmanConfig>({
   model: { baseURL: '', apiKey: '', model: '' },
@@ -21,6 +21,37 @@ const testResult = ref<{ ok: boolean; text: string } | null>(null)
 const zenModels = ref<ZenModelOption[]>([])
 const history = ref<HistoryItem[]>([])
 const showKey = ref(false)
+
+// AI 模型中心(ai.flowdash.cn)
+const hub = reactive({ baseURL: 'https://ai.flowdash.cn/v1', apiKey: '' })
+const hubModels = ref<HubModel[]>([])
+const hubLoading = ref(false)
+const hubMsg = ref('')
+
+async function loadHubModels(): Promise<void> {
+  hubLoading.value = true
+  hubMsg.value = ''
+  try {
+    const r = await window.wingman.hubModels(hub.baseURL, hub.apiKey)
+    if (r.ok && r.models) {
+      hubModels.value = r.models
+      hubMsg.value = `共 ${r.models.length} 个模型,点一下即可接入`
+    } else {
+      hubModels.value = []
+      hubMsg.value = r.error || '拉取失败'
+    }
+  } finally {
+    hubLoading.value = false
+  }
+}
+
+function applyHubModel(m: HubModel): void {
+  cfg.model.baseURL = hub.baseURL
+  cfg.model.apiKey = hub.apiKey
+  cfg.model.model = m.id
+  testResult.value = null
+  flash(`已接入模型中心: ${m.display_name}`)
+}
 
 function flash(msg: string, type: 'ok' | 'err' = 'ok'): void {
   toast.value = msg
@@ -49,6 +80,12 @@ onMounted(async () => {
   cfg.persona = { ...c.persona }
   cfg.crop = { ...c.crop }
   history.value = await window.wingman.getHistory()
+  // 若当前配置本身就是模型中心(ak_ 开头),回填到模型中心那一栏并自动拉取模型列表
+  if (c.model.baseURL) hub.baseURL = c.model.baseURL.replace(/\/chat\/completions$/, '')
+  if (c.model.apiKey && c.model.apiKey.startsWith('ak_')) {
+    hub.apiKey = c.model.apiKey
+    void loadHubModels()
+  }
   loaded.value = true
   void loadZenModels()
 })
@@ -107,7 +144,43 @@ function fmtTime(t: number): string {
 
     <section class="card">
       <h2>AI 模型</h2>
-      <p class="hint">任何 OpenAI 兼容接口都行(DeepSeek / OpenAI / 通义 / 本地 Ollama 等)</p>
+      <p class="hint">推荐直接接入你的 AI 模型中心(ai.flowdash.cn):填中心地址 + 中心密钥,拉取模型列表点一下即可,不用再单独配各家的供应商 Key</p>
+
+      <div class="hub-box">
+        <div class="hub-title">AI 模型中心</div>
+        <div class="grid-2">
+          <div class="field">
+            <label>模型中心地址</label>
+            <input v-model.trim="hub.baseURL" placeholder="https://ai.flowdash.cn/v1" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label>中心密钥 (ak_...)</label>
+            <input v-model.trim="hub.apiKey" type="password" placeholder="ak_..." spellcheck="false" autocomplete="off" />
+          </div>
+        </div>
+        <div class="row">
+          <button class="ghost-btn" :disabled="hubLoading" @click="loadHubModels">
+            {{ hubLoading ? '拉取中…' : '拉取模型列表' }}
+          </button>
+          <span v-if="hubMsg" class="hub-msg">{{ hubMsg }}</span>
+        </div>
+        <div v-if="hubModels.length" class="hub-models">
+          <button
+            v-for="m in hubModels"
+            :key="m.id"
+            class="chip-btn hub-chip"
+            :class="{ active: cfg.model.model === m.id && cfg.model.baseURL === hub.baseURL }"
+            :title="m.id"
+            @click="applyHubModel(m)"
+          >
+            <span class="hub-dot" :class="m.last_ok === false ? 'bad' : m.last_ok === true ? 'good' : ''"></span>
+            {{ m.display_name }}
+            <span v-if="m.last_latency_ms" class="hub-lat">{{ m.last_latency_ms }}ms</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="manual-title">手动配置(当前生效的模型)</div>
       <div class="field">
         <label>接口地址 Base URL</label>
         <input v-model.trim="cfg.model.baseURL" placeholder="https://api.deepseek.com/v1" spellcheck="false" />
@@ -406,6 +479,66 @@ function fmtTime(t: number): string {
   margin-top: 6px;
   padding-top: 12px;
   border-top: 1px dashed var(--surface-3);
+}
+
+.hub-box {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 14px 14px 12px;
+  margin-bottom: 16px;
+}
+.hub-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+.hub-box .field input {
+  background: var(--surface-3);
+}
+.hub-msg {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.hub-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.hub-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+.hub-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.hub-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.hub-dot.good {
+  background: var(--accent);
+}
+.hub-dot.bad {
+  background: var(--danger);
+}
+.hub-lat {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.manual-title {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin: 0 0 8px;
 }
 .zen-label {
   font-size: 12px;

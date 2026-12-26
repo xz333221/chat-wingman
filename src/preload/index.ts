@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ModelConfig, PanelState, SaveConfigResult, WingmanConfig, ZenModelOption, HistoryItem } from '../shared/types'
+import type {
+  HubModel,
+  ModelConfig,
+  PanelState,
+  SaveConfigResult,
+  WingmanConfig,
+  ZenModelOption,
+  HistoryItem
+} from '../shared/types'
 
 const api = {
   getConfig: (): Promise<WingmanConfig> => ipcRenderer.invoke('wingman:get-config'),
@@ -12,6 +20,8 @@ const api = {
   paste: (text: string): Promise<{ pasted: boolean }> => ipcRenderer.invoke('wingman:paste', text),
   testModel: (model: ModelConfig): Promise<{ ok: boolean; ms: number; reply?: string; error?: string }> =>
     ipcRenderer.invoke('wingman:test-model', model),
+  hubModels: (baseURL: string, apiKey: string): Promise<{ ok: boolean; models?: HubModel[]; error?: string }> =>
+    ipcRenderer.invoke('wingman:hub-models', { baseURL, apiKey }),
   getHistory: (): Promise<HistoryItem[]> => ipcRenderer.invoke('wingman:get-history'),
   clearHistory: (): Promise<boolean> => ipcRenderer.invoke('wingman:clear-history'),
   importZenModels: (): Promise<ZenModelOption[]> => ipcRenderer.invoke('wingman:import-zen-models'),
