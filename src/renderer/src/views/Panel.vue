@@ -7,6 +7,7 @@ const hotkey = ref('Alt+Q')
 const autoPaste = ref(true)
 const toast = ref('')
 const showTranscript = ref(false)
+const showShot = ref(false)
 let offState: (() => void) | undefined
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -24,6 +25,7 @@ onMounted(async () => {
   offState = window.wingman.onState((s) => {
     state.value = s
     if (s.stage !== 'done') showTranscript.value = false
+    if (s.stage !== 'done' && s.stage !== 'error') showShot.value = false
   })
   window.addEventListener('keydown', onKey)
 })
@@ -60,6 +62,10 @@ function openSettings(): void {
 
 function hide(): void {
   void window.wingman.hidePanel()
+}
+
+function openShot(): void {
+  if (state.value.imagePath) void window.wingman.openShot(state.value.imagePath)
 }
 
 const busy = computed(() => state.value.stage === 'capturing' || state.value.stage === 'thinking')
@@ -125,19 +131,34 @@ const appLabel = computed(() => state.value.app || '')
           <button v-if="state.needSetup" class="primary-btn" @click="openSettings">去设置模型</button>
           <button class="ghost-btn" @click="capture">重试</button>
         </div>
+        <button v-if="state.screenshot" class="shot-btn" @click="showShot = !showShot">
+          {{ showShot ? '收起截图' : '查看识别截图' }}
+        </button>
+        <div v-if="showShot && state.screenshot" class="shot-wrap">
+          <img :src="state.screenshot" class="shot-img" alt="识别截图" @click="openShot" />
+        </div>
       </section>
 
       <!-- 结果 -->
       <template v-if="state.stage === 'done'">
-        <section v-if="state.messages?.length" class="transcript">
-          <button class="transcript-toggle" @click="showTranscript = !showTranscript">
-            <span>识别到的对话 · {{ state.messages.length }} 条</span>
-            <span class="chevron" :class="{ open: showTranscript }">▾</span>
-          </button>
+        <section v-if="state.messages?.length || state.screenshot" class="transcript">
+          <div class="transcript-head">
+            <button class="transcript-toggle" @click="showTranscript = !showTranscript">
+              <span>识别到的对话 · {{ state.messages?.length || 0 }} 条</span>
+              <span class="chevron" :class="{ open: showTranscript }">▾</span>
+            </button>
+            <button v-if="state.screenshot" class="shot-btn" @click="showShot = !showShot">
+              {{ showShot ? '收起截图' : '查看截图' }}
+            </button>
+          </div>
           <div v-if="showTranscript" class="bubbles">
             <div v-for="(m, i) in state.messages" :key="i" class="bubble" :class="m.side">
               {{ m.text }}
             </div>
+          </div>
+          <div v-if="showShot && state.screenshot" class="shot-wrap">
+            <img :src="state.screenshot" class="shot-img" alt="识别截图" title="点击用系统看图打开原图" @click="openShot" />
+            <div class="shot-hint">这就是 OCR 用的截图 · 点击用系统看图打开原图</div>
           </div>
         </section>
 
@@ -261,6 +282,10 @@ const appLabel = computed(() => state.value.app || '')
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* 内容超出时让面板滚动,而不是把子块(截图/回复卡片)压扁 */
+.body > * {
+  flex: none;
 }
 
 .state-idle {
@@ -400,8 +425,14 @@ const appLabel = computed(() => state.value.app || '')
   border-radius: 8px;
   overflow: hidden;
 }
+.transcript-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+}
 .transcript-toggle {
-  width: 100%;
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -410,6 +441,38 @@ const appLabel = computed(() => state.value.app || '')
   background: transparent;
   color: var(--text-dim);
   font-size: 12px;
+}
+.shot-btn {
+  flex: none;
+  border: none;
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: var(--surface-3);
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.shot-btn:hover {
+  background: #323947;
+  color: var(--text);
+}
+.shot-wrap {
+  padding: 0 12px 12px;
+}
+.shot-img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #0b0d10;
+  cursor: zoom-in;
+}
+.shot-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+  text-align: center;
 }
 .chevron {
   transition: transform 0.15s;

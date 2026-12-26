@@ -117,6 +117,10 @@ async function testModel(): Promise<void> {
   }
 }
 
+function openShotDir(): void {
+  void window.wingman.openShotDir()
+}
+
 async function clearHistory(): Promise<void> {
   await window.wingman.clearHistory()
   history.value = []
@@ -266,6 +270,10 @@ function fmtTime(t: number): string {
             <span>{{ cfg.autoPaste ? '已开启' : '已关闭' }}</span>
           </label>
         </div>
+      </div>
+      <div class="row" style="margin-bottom: 10px">
+        <button class="ghost-btn" @click="openShotDir">打开截图文件夹</button>
+        <span class="hint" style="margin: 0">每次识别的截图存在临时目录 %TEMP%\chat-wingman,面板里也能点「查看截图」</span>
       </div>
       <details class="crop-details">
         <summary>识别区域裁剪(窗口标题栏 / 输入框等杂讯可裁掉)</summary>

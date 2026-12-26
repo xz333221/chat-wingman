@@ -6,6 +6,8 @@
 
 ![推荐面板](docs/images/panel.png)
 
+![查看识别截图](docs/images/panel-shot.png)
+
 ## 它做什么
 
 1. 你在**任何**聊天软件里聊天(微信、QQ、钉钉、飞书、Telegram、Discord、网页聊天……)
@@ -19,6 +21,7 @@
 ## 特性
 
 - 🖥️ 悬浮推荐面板:无边框置顶,不抢焦点,按 `Esc` 隐藏
+- 🖼️ **查看识别截图**:面板里点「查看截图」就能看到 OCR 用的那张截图,点图用系统看图打开原图;设置页可「打开截图文件夹」
 - 🔍 Windows 原生 OCR(`Windows.Media.Ocr`,离线、免安装、中文可用)
 - 🏢 **AI 模型中心**:设置页填「模型中心地址 + 中心密钥」→ 拉取模型列表 → 点一下接入(`ai.flowdash.cn` 的 `/v1/models`),不用再单独配各家供应商 Key
 - 🧠 任意 OpenAI 兼容接口(DeepSeek / OpenAI / 通义 / Ollama / …),可在设置里一键测试连接

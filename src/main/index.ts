@@ -1,5 +1,6 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { captureAndOcr, pasteToWindow } from './capture'
@@ -158,11 +159,22 @@ async function runCaptureFlow(): Promise<void> {
     const messages = parseChatFromLines(cap.lines || [], cap.image.width)
     const transcript = buildTranscript(messages)
 
+    // 截图给面板做预览(data URL);截图文件本身留在临时目录
+    const imagePath = cap.image.path
+    let screenshot: string | undefined
+    try {
+      screenshot = 'data:image/png;base64,' + readFileSync(imagePath).toString('base64')
+    } catch {
+      screenshot = undefined
+    }
+    const shot = { imagePath, screenshot }
+
     if (!messages.length) {
       broadcastState({
         stage: 'error',
         app: appName,
         title: cap.window.title,
+        ...shot,
         error: '没有识别到聊天文字。请确认聊天窗口在前台、内容可见,或在设置里调整裁剪区域。'
       })
       return
@@ -174,6 +186,7 @@ async function runCaptureFlow(): Promise<void> {
         app: appName,
         title: cap.window.title,
         messages,
+        ...shot,
         needSetup: true,
         error: '还没有配置 AI 模型。点右上角「设置」填好模型接口后即可使用。'
       })
@@ -185,6 +198,7 @@ async function runCaptureFlow(): Promise<void> {
       app: appName,
       title: cap.window.title,
       messages,
+      ...shot,
       message: '军师正在思考…'
     })
 
@@ -217,6 +231,7 @@ async function runCaptureFlow(): Promise<void> {
       app: appName,
       title: cap.window.title,
       messages,
+      ...shot,
       analysis: result.analysis,
       replies: result.replies,
       elapsedMs: Date.now() - t0
@@ -230,6 +245,23 @@ async function runCaptureFlow(): Promise<void> {
       analysis: result.analysis,
       replies: result.replies
     })
+
+    // 开发用:把面板(展开截图预览)截一张存盘后退出
+    const panelShotPath = process.env.WINGMAN_SMOKE_PANEL_SHOT
+    if (panelShotPath && panelWin) {
+      setTimeout(async () => {
+        try {
+          await panelWin?.webContents.executeJavaScript("document.querySelector('.shot-btn')?.click()")
+          await new Promise((r) => setTimeout(r, 500))
+          const img = await panelWin!.webContents.capturePage()
+          writeFileSync(panelShotPath, img.toPNG())
+        } catch {
+          /* ignore */
+        }
+        quitting = true
+        app.quit()
+      }, 800)
+    }
   } catch (e: any) {
     broadcastState({ stage: 'error', error: e?.message || String(e) })
   } finally {
@@ -273,6 +305,14 @@ function setupIpc(): void {
   })
   ipcMain.handle('wingman:hide-panel', () => {
     panelWin?.hide()
+  })
+  ipcMain.handle('wingman:open-shot', (_e, filePath: string) => {
+    const p = String(filePath || '')
+    if (p && existsSync(p)) void shell.openPath(p)
+  })
+  ipcMain.handle('wingman:open-shot-dir', () => {
+    const dir = join(tmpdir(), 'chat-wingman')
+    if (existsSync(dir)) void shell.openPath(dir)
   })
   ipcMain.handle('wingman:open-settings', () => {
     createSettingsWindow()
