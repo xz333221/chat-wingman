@@ -1,0 +1,117 @@
+/** 主进程 / 预加载 / 渲染进程共用类型 */
+
+export interface OcrLine {
+  text: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface CapturedWindow {
+  title: string
+  process: string
+  pid: number
+  hwnd: string
+  rect: { left: number; top: number; width: number; height: number }
+}
+
+export interface CaptureResult {
+  ok: boolean
+  error?: string
+  window?: CapturedWindow
+  image?: { path: string; width: number; height: number }
+  lines?: OcrLine[]
+  totalMs?: number
+}
+
+export type ChatSide = 'me' | 'them'
+
+export interface ChatMessage {
+  side: ChatSide
+  text: string
+}
+
+export interface Suggestion {
+  style: string
+  text: string
+}
+
+export interface SuggestResult {
+  analysis: string
+  replies: Suggestion[]
+}
+
+export interface PersonaConfig {
+  /** 我是谁(年龄/职业/性格) */
+  myIdentity: string
+  /** 对方是谁 */
+  otherIdentity: string
+  /** 关系 / 场景 */
+  relation: string
+  /** 想要的回复风格 */
+  style: string
+  /** 禁忌:不要这样说 */
+  taboo: string
+}
+
+export interface ModelConfig {
+  baseURL: string
+  apiKey: string
+  model: string
+}
+
+export interface CropConfig {
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
+export interface WingmanConfig {
+  model: ModelConfig
+  persona: PersonaConfig
+  hotkey: string
+  replyCount: number
+  autoPaste: boolean
+  crop: CropConfig
+  maxContextMessages: number
+}
+
+export type PanelStage = 'idle' | 'capturing' | 'thinking' | 'done' | 'error'
+
+export interface PanelState {
+  stage: PanelStage
+  message?: string
+  error?: string
+  needSetup?: boolean
+  app?: string
+  title?: string
+  messages?: ChatMessage[]
+  analysis?: string
+  replies?: Suggestion[]
+  elapsedMs?: number
+}
+
+export interface HistoryItem {
+  time: number
+  app?: string
+  title?: string
+  transcript: string
+  analysis?: string
+  replies: Suggestion[]
+}
+
+export interface ZenModelOption {
+  name: string
+  baseURL: string
+  model: string
+  apiKey: string
+  isDefault?: boolean
+}
+
+export interface SaveConfigResult {
+  ok: boolean
+  hotkeyError?: string
+  config: WingmanConfig
+}

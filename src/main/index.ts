@@ -1,0 +1,373 @@
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { captureAndOcr, pasteToWindow } from './capture'
+import { addHistory, clearHistory, loadConfig, loadHistory, saveConfig } from './config'
+import { chatComplete, testModel } from './llm'
+import { friendlyAppName } from '../shared/defaults'
+import { buildTranscript, parseChatFromLines } from '../shared/chatParser'
+import { isModelConfigured } from '../shared/modelEndpoint'
+import { buildPromptMessages, parseSuggestResult } from '../shared/prompt'
+import type { ModelConfig, PanelState, SaveConfigResult, WingmanConfig, ZenModelOption } from '../shared/types'
+
+const isDev = !app.isPackaged
+let panelWin: BrowserWindow | null = null
+let settingsWin: BrowserWindow | null = null
+let tray: Tray | null = null
+let lastHwnd = ''
+let lastState: PanelState = { stage: 'idle' }
+let busy = false
+let quitting = false
+
+function rendererUrl(hash: string): { url?: string; file?: string; hash: string } {
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (isDev && devUrl) return { url: `${devUrl}#${hash}`, hash }
+  return { file: join(__dirname, '../renderer/index.html'), hash }
+}
+
+function loadRenderer(win: BrowserWindow, hash: string): void {
+  const r = rendererUrl(hash)
+  if (r.url) void win.loadURL(r.url)
+  else void win.loadFile(r.file!, { hash })
+}
+
+function broadcastState(state: PanelState): void {
+  lastState = state
+  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('wingman:state', state)
+}
+
+function positionPanel(): void {
+  if (!panelWin) return
+  const { workArea } = screen.getPrimaryDisplay()
+  const [w, h] = panelWin.getSize()
+  panelWin.setPosition(workArea.x + workArea.width - w - 16, workArea.y + 64)
+}
+
+function createPanelWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 420,
+    height: 640,
+    minWidth: 340,
+    minHeight: 420,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    maximizable: false,
+    fullscreenable: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  win.setAlwaysOnTop(true, 'screen-saver')
+  loadRenderer(win, '/panel')
+  win.on('close', (e) => {
+    // 关闭 = 隐藏到托盘
+    if (!quitting) {
+      e.preventDefault()
+      win.hide()
+    }
+  })
+  win.once('ready-to-show', () => {
+    positionPanel()
+  })
+  return win
+}
+
+function createSettingsWindow(): BrowserWindow {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.show()
+    settingsWin.focus()
+    return settingsWin
+  }
+  settingsWin = new BrowserWindow({
+    width: 760,
+    height: 700,
+    minWidth: 640,
+    minHeight: 520,
+    show: false,
+    autoHideMenuBar: true,
+    title: '聊天僚机 · 设置',
+    backgroundColor: '#111317',
+    icon: iconPath(),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  loadRenderer(settingsWin, '/settings')
+  settingsWin.once('ready-to-show', () => settingsWin?.show())
+  settingsWin.on('closed', () => {
+    settingsWin = null
+  })
+  return settingsWin
+}
+
+function iconPath(): string {
+  const p = app.isPackaged
+    ? join(process.resourcesPath, 'resources', 'icon.png')
+    : join(app.getAppPath(), 'resources', 'icon.png')
+  return existsSync(p) ? p : ''
+}
+
+function showPanel(): void {
+  if (!panelWin || panelWin.isDestroyed()) panelWin = createPanelWindow()
+  positionPanel()
+  panelWin.showInactive()
+  panelWin.setAlwaysOnTop(true, 'screen-saver')
+}
+
+function registerHotkey(accel: string): string | null {
+  globalShortcut.unregisterAll()
+  if (!accel?.trim()) return null
+  try {
+    const ok = globalShortcut.register(accel.trim(), () => {
+      void runCaptureFlow()
+    })
+    if (!ok) return `快捷键 ${accel} 注册失败(可能被其他程序占用)`
+    return null
+  } catch (e: any) {
+    return `快捷键无效: ${e?.message || e}`
+  }
+}
+
+async function runCaptureFlow(): Promise<void> {
+  if (busy) return
+  busy = true
+  try {
+    const cfg = loadConfig()
+    showPanel()
+    broadcastState({ stage: 'capturing', message: '正在识别当前聊天窗口…' })
+
+    const cap = await captureAndOcr(cfg.crop)
+    if (!cap.ok || !cap.image || !cap.window) {
+      broadcastState({ stage: 'error', error: cap.error || '识别失败', message: '识别失败' })
+      return
+    }
+    lastHwnd = cap.window.hwnd
+    const appName = friendlyAppName(cap.window.process)
+    const messages = parseChatFromLines(cap.lines || [], cap.image.width)
+    const transcript = buildTranscript(messages)
+
+    if (!messages.length) {
+      broadcastState({
+        stage: 'error',
+        app: appName,
+        title: cap.window.title,
+        error: '没有识别到聊天文字。请确认聊天窗口在前台、内容可见,或在设置里调整裁剪区域。'
+      })
+      return
+    }
+
+    if (!isModelConfigured(cfg.model)) {
+      broadcastState({
+        stage: 'error',
+        app: appName,
+        title: cap.window.title,
+        messages,
+        needSetup: true,
+        error: '还没有配置 AI 模型。点右上角「设置」填好模型接口后即可使用。'
+      })
+      return
+    }
+
+    broadcastState({
+      stage: 'thinking',
+      app: appName,
+      title: cap.window.title,
+      messages,
+      message: '军师正在思考…'
+    })
+
+    const t0 = Date.now()
+    const raw = await chatComplete(
+      cfg.model,
+      buildPromptMessages(messages, {
+        app: appName,
+        title: cap.window.title,
+        persona: cfg.persona,
+        replyCount: cfg.replyCount,
+        maxContextMessages: cfg.maxContextMessages
+      })
+    )
+    const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
+
+    if (!result.replies.length) {
+      broadcastState({
+        stage: 'error',
+        app: appName,
+        title: cap.window.title,
+        messages,
+        error: '模型返回的内容无法解析为回复建议,请重试。'
+      })
+      return
+    }
+
+    broadcastState({
+      stage: 'done',
+      app: appName,
+      title: cap.window.title,
+      messages,
+      analysis: result.analysis,
+      replies: result.replies,
+      elapsedMs: Date.now() - t0
+    })
+
+    addHistory({
+      time: Date.now(),
+      app: appName,
+      title: cap.window.title,
+      transcript,
+      analysis: result.analysis,
+      replies: result.replies
+    })
+  } catch (e: any) {
+    broadcastState({ stage: 'error', error: e?.message || String(e) })
+  } finally {
+    busy = false
+  }
+}
+
+function importZenModels(): ZenModelOption[] {
+  try {
+    const p = join(homedir(), '.zen-gitsync', 'config.json')
+    if (!existsSync(p)) return []
+    const cfg = JSON.parse(readFileSync(p, 'utf8'))
+    const models = Array.isArray(cfg?.models) ? cfg.models : []
+    return models
+      .filter((m: any) => m && m.baseURL && m.model)
+      .map((m: any) => ({
+        name: String(m.name || m.model),
+        baseURL: String(m.baseURL),
+        model: String(m.model),
+        apiKey: String(m.apiKey || ''),
+        isDefault: !!m.isDefault
+      }))
+  } catch {
+    return []
+  }
+}
+
+function setupIpc(): void {
+  ipcMain.handle('wingman:get-config', () => loadConfig())
+
+  ipcMain.handle('wingman:set-config', (_e, cfg: WingmanConfig): SaveConfigResult => {
+    const saved = saveConfig(cfg)
+    const hotkeyError = registerHotkey(saved.hotkey)
+    return { ok: !hotkeyError, hotkeyError: hotkeyError || undefined, config: saved }
+  })
+
+  ipcMain.handle('wingman:get-state', () => lastState)
+  ipcMain.handle('wingman:capture', () => {
+    void runCaptureFlow()
+    return true
+  })
+  ipcMain.handle('wingman:hide-panel', () => {
+    panelWin?.hide()
+  })
+  ipcMain.handle('wingman:open-settings', () => {
+    createSettingsWindow()
+  })
+  ipcMain.handle('wingman:copy', (_e, text: string) => {
+    clipboard.writeText(String(text ?? ''))
+    return true
+  })
+  ipcMain.handle('wingman:paste', async (_e, text: string) => {
+    clipboard.writeText(String(text ?? ''))
+    const cfg = loadConfig()
+    if (!cfg.autoPaste || !lastHwnd) return { pasted: false }
+    panelWin?.hide()
+    // 给窗口一点时间把焦点还给聊天窗口
+    await new Promise((r) => setTimeout(r, 80))
+    const ok = await pasteToWindow(lastHwnd)
+    return { pasted: ok }
+  })
+  ipcMain.handle('wingman:test-model', (_e, model: ModelConfig) => testModel(model))
+  ipcMain.handle('wingman:get-history', () => loadHistory())
+  ipcMain.handle('wingman:clear-history', () => {
+    clearHistory()
+    return true
+  })
+  ipcMain.handle('wingman:import-zen-models', () => importZenModels())
+  ipcMain.handle('wingman:quit', () => {
+    quitting = true
+    app.quit()
+  })
+}
+
+function createTray(): void {
+  const icon = iconPath()
+  const img = icon ? nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }) : nativeImage.createEmpty()
+  tray = new Tray(img)
+  tray.setToolTip('聊天僚机')
+  const refreshMenu = (): void => {
+    const cfg = loadConfig()
+    tray?.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: `识别当前聊天 (${cfg.hotkey})`, click: () => void runCaptureFlow() },
+        { label: '设置…', click: () => createSettingsWindow() },
+        { type: 'separator' },
+        {
+          label: '退出聊天僚机',
+          click: () => {
+            quitting = true
+            app.quit()
+          }
+        }
+      ])
+    )
+  }
+  refreshMenu()
+  tray.on('click', () => void runCaptureFlow())
+  tray.on('right-click', () => {
+    refreshMenu()
+    tray?.popUpContextMenu()
+  })
+}
+
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    createSettingsWindow()
+  })
+
+  app.whenReady().then(() => {
+    app.setAppUserModelId('cn.flowdash.chatwingman')
+    setupIpc()
+    panelWin = createPanelWindow()
+    createTray()
+    const cfg = loadConfig()
+    registerHotkey(cfg.hotkey)
+    if (!isModelConfigured(cfg.model)) {
+      createSettingsWindow()
+    }
+    // 开发用冒烟测试钩子:WINGMAN_SMOKE=1 启动后自动跑一次识别流程
+    if (process.env.WINGMAN_SMOKE) {
+      const delay = Number(process.env.WINGMAN_SMOKE_DELAY_MS || 3000)
+      setTimeout(() => void runCaptureFlow(), delay)
+    }
+    if (process.env.WINGMAN_SMOKE_SETTINGS) {
+      setTimeout(() => createSettingsWindow(), 500)
+    }
+  })
+
+  app.on('window-all-closed', () => {
+    // 常驻托盘,不退出
+  })
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+  })
+}

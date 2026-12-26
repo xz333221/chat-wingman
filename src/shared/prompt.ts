@@ -1,0 +1,121 @@
+import type { ChatMessage, PersonaConfig, SuggestResult, Suggestion } from './types'
+import { buildTranscript, tailMessages } from './chatParser'
+
+export interface PromptOptions {
+  app?: string
+  title?: string
+  persona: PersonaConfig
+  replyCount: number
+  maxContextMessages?: number
+}
+
+export interface ChatCompletionMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+const SYSTEM_PROMPT = `你是一位顶级的聊天军师,专门帮用户"看起来特别会聊天"。
+用户会给你一段从聊天窗口里 OCR 识别出来的对话记录(可能有错字、界面杂讯、说话人判断不准的情况,请自行理解意图)。
+你的任务:站在"我"的角度,给出可以直接发送的回复建议。
+
+要求:
+1. 回复要像真人在微信/QQ 里打字:口语、自然、简短(一般 5~30 字),不要书面语,不要"首先其次",不要用 emoji 堆砌,不要暴露 AI 痕迹。
+2. 每条回复风格不同(例如:高情商、幽默、真诚、暧昧/推进关系、简洁),贴合当前上下文和对方的情绪。
+3. 如果对方在提问/邀约/试探,回复要接得住话,并顺势推进对话。
+4. 先给一句不超过 30 字的局势分析(对方意图 + 建议方向)。
+5. 严格输出 JSON,不要 markdown 代码块以外的任何内容:
+{"analysis":"...","replies":[{"style":"高情商","text":"..."}]}`
+
+export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions): ChatCompletionMessage[] {
+  const max = opts.maxContextMessages ?? 24
+  const recent = tailMessages(messages, max)
+  const transcript = buildTranscript(recent)
+
+  const parts: string[] = []
+  parts.push(`【聊天软件】${opts.app || '未知'}`)
+  if (opts.title) parts.push(`【窗口标题】${opts.title}`)
+  parts.push('【聊天记录】(左=对方,右=我;OCR 可能有误差)')
+  parts.push(transcript || '(空)')
+
+  const p = opts.persona
+  const personaLines: string[] = []
+  if (p.myIdentity) personaLines.push(`- 我是谁: ${p.myIdentity}`)
+  if (p.otherIdentity) personaLines.push(`- 对方是谁: ${p.otherIdentity}`)
+  if (p.relation) personaLines.push(`- 关系/场景: ${p.relation}`)
+  if (p.style) personaLines.push(`- 风格偏好: ${p.style}`)
+  if (p.taboo) personaLines.push(`- 禁忌: ${p.taboo}`)
+  if (personaLines.length) {
+    parts.push('')
+    parts.push('【人设信息】')
+    parts.push(...personaLines)
+  }
+
+  const n = Math.max(1, Math.min(5, opts.replyCount || 3))
+  parts.push('')
+  parts.push(`请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"..."}]}`)
+
+  return [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: parts.join('\n') }
+  ]
+}
+
+/**
+ * 从 LLM 返回文本中解析出 { analysis, replies }。
+ * 容忍:markdown 代码块、前后废话、replies 为字符串数组。
+ */
+export function parseSuggestResult(raw: string, maxReplies = 5): SuggestResult {
+  const text = (raw || '').trim()
+  const tryParse = (s: string): any => {
+    try {
+      return JSON.parse(s)
+    } catch {
+      try {
+        // 去掉尾逗号
+        return JSON.parse(s.replace(/,\s*([}\]])/g, '$1'))
+      } catch {
+        return null
+      }
+    }
+  }
+
+  let obj: any = null
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fence) obj = tryParse(fence[1].trim())
+  if (!obj) {
+    const start = text.indexOf('{')
+    const end = text.lastIndexOf('}')
+    if (start >= 0 && end > start) obj = tryParse(text.slice(start, end + 1))
+  }
+  if (!obj) obj = tryParse(text)
+
+  if (obj && typeof obj === 'object') {
+    const analysis = typeof obj.analysis === 'string' ? obj.analysis.trim() : ''
+    const arr = Array.isArray(obj.replies)
+      ? obj.replies
+      : Array.isArray(obj.suggestions)
+        ? obj.suggestions
+        : []
+    const replies: Suggestion[] = []
+    for (const r of arr) {
+      if (typeof r === 'string' && r.trim()) {
+        replies.push({ style: '回复', text: r.trim() })
+      } else if (r && typeof r === 'object' && typeof r.text === 'string' && r.text.trim()) {
+        replies.push({
+          style: String(r.style || r.tone || r.label || '回复').trim(),
+          text: r.text.trim()
+        })
+      }
+      if (replies.length >= maxReplies) break
+    }
+    if (replies.length) return { analysis, replies }
+  }
+
+  // 兜底:把每行当成一条回复
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[\s\-*•\d.、)）"“]+/, '').replace(/["”]+$/, '').trim())
+    .filter((l) => l.length > 0)
+  const replies = lines.slice(0, maxReplies).map((t) => ({ style: '回复', text: t }))
+  return { analysis: '', replies }
+}
