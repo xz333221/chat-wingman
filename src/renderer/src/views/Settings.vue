@@ -138,7 +138,7 @@ function fmtTime(t: number): string {
   <div v-if="loaded" class="settings">
     <header class="head">
       <div>
-        <h1>聊天僚机 · 设置</h1>
+        <h1>聊天军师 · 设置</h1>
         <p class="sub">按 <b>{{ cfg.hotkey }}</b> 识别当前聊天窗口,AI 帮你推荐回复</p>
       </div>
       <button class="primary-btn" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>

@@ -91,10 +91,10 @@ export interface PanelState {
   analysis?: string
   replies?: Suggestion[]
   elapsedMs?: number
-  /** 识别用的截图文件路径(临时目录) */
-  imagePath?: string
+  /** 识别用的截图文件路径(临时目录),与 screenshots 一一对应 */
+  imagePaths?: string[]
   /** 识别用的截图(data URL,面板内预览用) */
-  screenshot?: string
+  screenshots?: string[]
 }
 
 export interface HistoryItem {

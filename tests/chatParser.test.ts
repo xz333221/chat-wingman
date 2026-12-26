@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { buildTranscript, normalizeOcrText, parseChatFromLines, tailMessages } from '../src/shared/chatParser'
-import type { OcrLine } from '../src/shared/types'
+import {
+  buildTranscript,
+  dedupeConsecutive,
+  mergeMessageBatches,
+  normalizeOcrText,
+  parseChatFromLines,
+  tailMessages
+} from '../src/shared/chatParser'
+import type { ChatMessage, OcrLine } from '../src/shared/types'
 
 describe('normalizeOcrText', () => {
   it('去掉中文字符之间的 OCR 空格', () => {
@@ -70,6 +77,99 @@ describe('parseChatFromLines', () => {
   it('宽度非法或空输入返回空数组', () => {
     expect(parseChatFromLines([], W)).toEqual([])
     expect(parseChatFromLines([{ text: 'a', x: 0, y: 0, w: 10, h: 10 }], 0)).toEqual([])
+  })
+})
+
+describe('mergeMessageBatches(滚动截屏合并)', () => {
+  const msg = (text: string, side: ChatMessage['side'] = 'them'): ChatMessage => ({ side, text })
+
+  it('按重叠部分合并,不重复加', () => {
+    const existing = [msg('想约你吃饭'), msg('哪家啊', 'me'), msg('就在你们公司楼下')]
+    const batch = [msg('周末有空吗？'), msg('看情况，怎么了', 'me'), msg('想约你吃饭')]
+    expect(mergeMessageBatches(existing, batch).map((m) => m.text)).toEqual([
+      '周末有空吗？',
+      '看情况，怎么了',
+      '想约你吃饭',
+      '哪家啊',
+      '就在你们公司楼下'
+    ])
+  })
+
+  it('忽略标点空格差异与包含关系', () => {
+    const existing = [msg('想约你吃饭，新开了一家日料'), msg('哪家啊？', 'me')]
+    const batch = [msg('在吗'), msg('想约你吃饭 新开了一家日料')]
+    expect(mergeMessageBatches(existing, batch).map((m) => m.text)).toEqual([
+      '在吗',
+      '想约你吃饭，新开了一家日料',
+      '哪家啊？'
+    ])
+  })
+
+  it('允许 existing 头部有界面噪声(侧栏联系人等)', () => {
+    const existing = [msg('小明'), msg('张三'), msg('周末有空吗？')]
+    const batch = [msg('在吗'), msg('周末有空吗？')]
+    const merged = mergeMessageBatches(existing, batch)
+    expect(merged.map((m) => m.text)).toEqual(['在吗', '小明', '张三', '周末有空吗？'])
+  })
+
+  it('容忍 OCR 错字(相似度匹配)', () => {
+    const existing = [msg('七点有点晚 六点半吧'), msg('行 六点半楼下见', 'me')]
+    const batch = [msg('那周五晚上'), msg('七有点晚六点半吧')]
+    expect(mergeMessageBatches(existing, batch).map((m) => m.text)).toEqual([
+      '那周五晚上',
+      '七点有点晚 六点半吧',
+      '行 六点半楼下见'
+    ])
+  })
+
+  it('有截图漏行 / 顺序颠倒时也能对齐(允许两边跳过)', () => {
+    const existing = [
+      msg('对了你上次说的那家店还开吗'),
+      msg('行 六点半楼下见', 'me'),
+      msg('周六下午可以去坐坐'),
+      msg('开着呢 就在地铁口', 'me'),
+      msg('好 周六我先去占位', 'me'),
+      msg('昨天称重了两斤'),
+      msg('没有啊 怎么了', 'me')
+    ]
+    // 更早的一屏:少了「行 六点半楼下见」,且「开着呢/周六下午」顺序反了
+    const batch = [
+      msg('在吗'),
+      msg('在的 刚下班', 'me'),
+      msg('对了你上次说的那家店还开吗'),
+      msg('开着呢 就在地铁口', 'me'),
+      msg('周六下午可以去坐坐'),
+      msg('好 周六我先去占位', 'me'),
+      msg('昨天称重重了两斤'),
+      msg('没有啊 怎么了', 'me')
+    ]
+    expect(mergeMessageBatches(existing, batch).map((m) => m.text)).toEqual([
+      '在吗',
+      '在的 刚下班',
+      '对了你上次说的那家店还开吗',
+      '行 六点半楼下见',
+      '周六下午可以去坐坐',
+      '开着呢 就在地铁口',
+      '好 周六我先去占位',
+      '昨天称重了两斤',
+      '没有啊 怎么了'
+    ])
+  })
+
+  it('没有重叠时直接拼在前面', () => {
+    const existing = [msg('新消息')]
+    const batch = [msg('很老的消息')]
+    expect(mergeMessageBatches(existing, batch).map((m) => m.text)).toEqual(['很老的消息', '新消息'])
+  })
+
+  it('空输入', () => {
+    expect(mergeMessageBatches([msg('a')], [])).toHaveLength(1)
+    expect(mergeMessageBatches([], [msg('a')])).toHaveLength(1)
+  })
+
+  it('dedupeConsecutive 去掉连续重复', () => {
+    const list = [msg('小明'), msg('小明'), msg('在吗'), msg('在吗'), msg('在吗', 'me')]
+    expect(dedupeConsecutive(list)).toEqual([msg('小明'), msg('在吗'), msg('在吗', 'me')])
   })
 })
 

@@ -2,7 +2,7 @@
 
 ## 总览
 
-ChatWingman 是一个 Electron 桌面应用。核心思路:**不接入任何聊天软件,只截屏 + OCR**,
+ChatStrategist 是一个 Electron 桌面应用。核心思路:**不接入任何聊天软件,只截屏 + OCR**,
 所以对"任意聊天程序"通用。
 
 ```mermaid
@@ -66,6 +66,9 @@ sequenceDiagram
 
 ### 1. 截屏 + OCR (`scripts/win-capture-ocr.ps1`)
 
+滚动加载更多上下文另用 `scripts/win-scroll.ps1`(给指定窗口发鼠标滚轮:正数向上翻,负数滚回底部),
+每翻一屏截一次图 + OCR,再由 `mergeMessageBatches`(LCS 对齐 + 相似度,容忍 OCR 错字/漏行/顺序颠倒)合并。
+
 - 取前台窗口: `GetForegroundWindow` → `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` 得到真实可见边界
 - DPI 感知: `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`,保证高分屏坐标与像素一致
 - 截图: `System.Drawing.Graphics.CopyFromScreen`
@@ -112,7 +115,7 @@ sequenceDiagram
 
 ### 6. 配置与存储 (`src/main/config.ts`)
 
-`%APPDATA%\ChatWingman\config.json`、`history.json`(最近 50 条)。
+`%APPDATA%\ChatStrategist\config.json`、`history.json`(最近 50 条)。
 
 ### 7. 自动粘贴 (`scripts/win-paste.ps1`)
 

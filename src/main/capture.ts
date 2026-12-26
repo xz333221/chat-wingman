@@ -28,8 +28,8 @@ function runPowerShell(script: string, args: string[], timeoutMs = 30000): Promi
   })
 }
 
-/** 截取当前前台窗口 + Windows OCR,返回结构化结果 */
-export async function captureAndOcr(crop: CropConfig): Promise<CaptureResult> {
+/** 截取窗口(默认前台窗口) + Windows OCR,返回结构化结果 */
+export async function captureAndOcr(crop: CropConfig, hwnd?: string): Promise<CaptureResult> {
   const outDir = join(tmpdir(), 'chat-wingman')
   mkdirSync(outDir, { recursive: true })
   const outJson = join(outDir, `ocr-${Date.now()}.json`)
@@ -43,6 +43,7 @@ export async function captureAndOcr(crop: CropConfig): Promise<CaptureResult> {
     '-CropLeft', String(crop.left || 0),
     '-CropRight', String(crop.right || 0)
   ]
+  if (hwnd) args.push('-Hwnd', hwnd)
 
   const r = await runPowerShell(scriptPath('win-capture-ocr.ps1'), args)
 
@@ -71,5 +72,12 @@ export async function captureAndOcr(crop: CropConfig): Promise<CaptureResult> {
 export async function pasteToWindow(hwnd: string): Promise<boolean> {
   if (!hwnd) return false
   const r = await runPowerShell(scriptPath('win-paste.ps1'), ['-Hwnd', hwnd], 8000)
+  return r.code === 0
+}
+
+/** 向指定窗口发鼠标滚轮(正数 = 向上翻,负数 = 向下翻),用于加载更多聊天上下文 */
+export async function scrollWindow(hwnd: string, notches: number): Promise<boolean> {
+  if (!hwnd || !notches) return false
+  const r = await runPowerShell(scriptPath('win-scroll.ps1'), ['-Hwnd', hwnd, '-Notches', String(notches)], 8000)
   return r.code === 0
 }

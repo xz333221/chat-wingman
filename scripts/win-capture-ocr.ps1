@@ -1,5 +1,5 @@
 ﻿<#
-  ChatWingman - 前台窗口截图 + Windows 自带 OCR (Windows.Media.Ocr)
+  ChatStrategist - 前台窗口截图 + Windows 自带 OCR (Windows.Media.Ocr)
   用法:
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\win-capture-ocr.ps1 -OutJson out.json [-OutDir dir] [-ExcludePid 1234] [-Hwnd 123456] [-CropTop 0.06] [-CropBottom 0.08] [-CropLeft 0] [-CropRight 0] [-Lang zh-Hans-CN]
   输出: JSON 写入 -OutJson 指定的文件(UTF-8 无 BOM)。ok=true 时包含 window / image / lines。

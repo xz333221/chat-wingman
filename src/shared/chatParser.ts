@@ -76,3 +76,89 @@ export function tailMessages(messages: ChatMessage[], max: number): ChatMessage[
   if (max <= 0 || messages.length <= max) return messages
   return messages.slice(messages.length - max)
 }
+
+/** 比较用:去掉空格和标点,转小写 */
+function normForMatch(s: string): string {
+  return (s || '').replace(/[\s\u3000，。！？、,.!?~…—\-"'“”‘’()（）[\]【】:：;；]/g, '').toLowerCase()
+}
+
+/** 两条消息文本的相似度(0~1):归一化后按最长公共子序列比例算,容忍 OCR 错字 */
+export function textSimilarity(a: string, b: string): number {
+  const x = normForMatch(a)
+  const y = normForMatch(b)
+  if (!x || !y) return 0
+  if (x === y) return 1
+  if (x.includes(y) || y.includes(x)) return Math.min(x.length, y.length) / Math.max(x.length, y.length)
+  const n = x.length
+  const m = y.length
+  let prev = new Array<number>(m + 1).fill(0)
+  let cur = new Array<number>(m + 1).fill(0)
+  for (let i = 1; i <= n; i++) {
+    cur[0] = 0
+    for (let j = 1; j <= m; j++) {
+      cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1])
+    }
+    const tmp = prev
+    prev = cur
+    cur = tmp
+  }
+  return prev[m] / Math.max(n, m)
+}
+
+function isSameMessage(a: string, b: string): boolean {
+  return textSimilarity(a, b) >= 0.75
+}
+
+/**
+ * 滚动截屏后,把"更早的一批"(batch)合并到已有消息(existing)前面。
+ *
+ * 两张截图的重叠区在 batch 的尾部 / existing 的头部,但 OCR 可能在某些截图里漏掉一行、或相邻两条顺序颠倒,
+ * 所以用 LCS(允许两边各跳过错行)在 batch 与 existing 之间找匹配对数最多的对齐;
+ * 对齐起点(i, j)就是 batch 里重叠开始的位置,结果 = batch[0..i) + existing。
+ * j 只允许落在 existing 开头最多 6 条以内(界面噪声如"小明"之类的侧栏文字)。
+ */
+export function mergeMessageBatches(existing: ChatMessage[], batch: ChatMessage[]): ChatMessage[] {
+  if (!batch.length) return existing
+  if (!existing.length) return batch
+  const n = batch.length
+  const m = existing.length
+  const W = m + 1
+  const dp: Uint16Array[] = []
+  for (let i = 0; i <= n; i++) dp.push(new Uint16Array(W))
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      if (isSameMessage(batch[i].text, existing[j].text)) dp[i][j] = 1 + dp[i + 1][j + 1]
+      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1])
+    }
+  }
+  const jMax = Math.min(6, m - 1)
+  let best: { i: number; j: number; count: number } | null = null
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j <= jMax; j++) {
+      if (!isSameMessage(batch[i].text, existing[j].text)) continue
+      const count = dp[i][j]
+      if (count < 2) continue
+      if (!best || count > best.count || (count === best.count && (j < best.j || (j === best.j && i < best.i)))) {
+        best = { i, j, count }
+      }
+    }
+  }
+  if (best) return [...batch.slice(0, best.i), ...existing]
+  // 很短的列表:重叠 1 条也算
+  for (let j = 0; j <= jMax; j++) {
+    if (isSameMessage(batch[n - 1].text, existing[j].text)) return [...batch.slice(0, n - 1), ...existing]
+  }
+  // 没找到重叠(可能滚过头了) → 直接拼在前面
+  return [...batch, ...existing]
+}
+
+/** 去掉连续重复的相同消息(合并兜底) */
+export function dedupeConsecutive(messages: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = []
+  for (const m of messages) {
+    const prev = out[out.length - 1]
+    if (prev && normForMatch(prev.text) === normForMatch(m.text) && prev.side === m.side) continue
+    out.push(m)
+  }
+  return out
+}

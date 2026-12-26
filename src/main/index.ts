@@ -1,13 +1,13 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { captureAndOcr, pasteToWindow } from './capture'
+import { captureAndOcr, pasteToWindow, scrollWindow } from './capture'
 import { addHistory, clearHistory, loadConfig, loadHistory, saveConfig } from './config'
 import { chatComplete, fetchHubModels, testModel } from './llm'
 import { friendlyAppName } from '../shared/defaults'
-import { buildTranscript, parseChatFromLines } from '../shared/chatParser'
+import { buildTranscript, dedupeConsecutive, mergeMessageBatches, parseChatFromLines } from '../shared/chatParser'
 import { isModelConfigured } from '../shared/modelEndpoint'
 import { buildPromptMessages, parseSuggestResult } from '../shared/prompt'
 import type { ModelConfig, PanelState, SaveConfigResult, WingmanConfig, ZenModelOption } from '../shared/types'
@@ -20,6 +20,25 @@ let lastHwnd = ''
 let lastState: PanelState = { stage: 'idle' }
 let busy = false
 let quitting = false
+
+/** 改名(ChatWingman 聊天僚机 → ChatStrategist 聊天军师)后,把旧目录的配置/历史搬过来 */
+function migrateLegacyUserData(): void {
+  try {
+    const oldDir = join(app.getPath('appData'), 'ChatWingman')
+    const newDir = app.getPath('userData')
+    if (oldDir === newDir) return
+    if (existsSync(join(newDir, 'config.json'))) return
+    for (const f of ['config.json', 'history.json']) {
+      const src = join(oldDir, f)
+      if (existsSync(src)) {
+        mkdirSync(newDir, { recursive: true })
+        copyFileSync(src, join(newDir, f))
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 function rendererUrl(hash: string): { url?: string; file?: string; hash: string } {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -36,6 +55,19 @@ function loadRenderer(win: BrowserWindow, hash: string): void {
 function broadcastState(state: PanelState): void {
   lastState = state
   if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('wingman:state', state)
+}
+
+/** 把截图文件转成 data URL(面板内预览用),读不到就跳过 */
+function pngDataUrls(paths: string[]): string[] {
+  const out: string[] = []
+  for (const p of paths) {
+    try {
+      out.push('data:image/png;base64,' + readFileSync(p).toString('base64'))
+    } catch {
+      /* ignore */
+    }
+  }
+  return out
 }
 
 function positionPanel(): void {
@@ -95,7 +127,7 @@ function createSettingsWindow(): BrowserWindow {
     minHeight: 520,
     show: false,
     autoHideMenuBar: true,
-    title: '聊天僚机 · 设置',
+    title: '聊天军师 · 设置',
     backgroundColor: '#111317',
     icon: iconPath(),
     webPreferences: {
@@ -160,14 +192,10 @@ async function runCaptureFlow(): Promise<void> {
     const transcript = buildTranscript(messages)
 
     // 截图给面板做预览(data URL);截图文件本身留在临时目录
-    const imagePath = cap.image.path
-    let screenshot: string | undefined
-    try {
-      screenshot = 'data:image/png;base64,' + readFileSync(imagePath).toString('base64')
-    } catch {
-      screenshot = undefined
+    const shot = {
+      imagePaths: [cap.image.path],
+      screenshots: pngDataUrls([cap.image.path])
     }
-    const shot = { imagePath, screenshot }
 
     if (!messages.length) {
       broadcastState({
@@ -246,12 +274,24 @@ async function runCaptureFlow(): Promise<void> {
       replies: result.replies
     })
 
-    // 开发用:把面板(展开截图预览)截一张存盘后退出
+    // 开发用:截面板存盘后退出(WINGMAN_SMOKE_LOADMORE=1 先点一下「加载更多上下文」)
     const panelShotPath = process.env.WINGMAN_SMOKE_PANEL_SHOT
     if (panelShotPath && panelWin) {
       setTimeout(async () => {
         try {
-          await panelWin?.webContents.executeJavaScript("document.querySelector('.shot-btn')?.click()")
+          if (process.env.WINGMAN_SMOKE_LOADMORE) {
+            const beforeLen = lastState.messages?.length || 0
+            await panelWin!.webContents.executeJavaScript(
+              "(() => { const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('加载更多上下文')); if (b) b.click(); return !!b })()"
+            )
+            const t0 = Date.now()
+            while (Date.now() - t0 < 45000) {
+              await new Promise((r) => setTimeout(r, 400))
+              if ((lastState.stage === 'done' || lastState.stage === 'error') && (lastState.messages?.length || 0) !== beforeLen) break
+            }
+            await new Promise((r) => setTimeout(r, 300))
+          }
+          await panelWin!.webContents.executeJavaScript("document.querySelector('.shot-btn')?.click()")
           await new Promise((r) => setTimeout(r, 500))
           const img = await panelWin!.webContents.capturePage()
           writeFileSync(panelShotPath, img.toPNG())
@@ -264,6 +304,98 @@ async function runCaptureFlow(): Promise<void> {
     }
   } catch (e: any) {
     broadcastState({ stage: 'error', error: e?.message || String(e) })
+  } finally {
+    busy = false
+  }
+}
+
+/**
+ * 加载更多上下文:对上次识别的聊天窗口向上滚动几屏,每滚一次截一张 + OCR,
+ * 把更早的消息合并到已有消息前面,再重新问一次模型。最后滚回底部恢复聊天视图。
+ */
+async function loadMoreContext(): Promise<void> {
+  if (busy) return
+  const cur = lastState
+  if (!lastHwnd || cur.stage !== 'done' || !cur.messages?.length) return
+  busy = true
+  try {
+    const cfg = loadConfig()
+    let messages = [...cur.messages]
+    const imagePaths = [...(cur.imagePaths || [])]
+    const screenshots = [...(cur.screenshots || [])]
+    const steps = 2
+    const notches = 4
+    const base = { app: cur.app, title: cur.title }
+
+    broadcastState({ ...base, stage: 'thinking', messages, imagePaths, screenshots, message: '正在向上翻聊天记录…' })
+
+    let scrolled = 0
+    for (let s = 0; s < steps; s++) {
+      if (!(await scrollWindow(lastHwnd, notches))) break
+      scrolled += notches
+      await new Promise((r) => setTimeout(r, 420))
+      const cap = await captureAndOcr(cfg.crop, lastHwnd)
+      if (!cap.ok || !cap.image) break
+      const batch = parseChatFromLines(cap.lines || [], cap.image.width)
+      if (!batch.length) break
+      const before = messages.length
+      messages = dedupeConsecutive(mergeMessageBatches(messages, batch))
+      if (messages.length === before) break // 没有新消息(已到顶或没滚动)
+      imagePaths.push(cap.image.path)
+      screenshots.push(...pngDataUrls([cap.image.path]))
+      broadcastState({ ...base, stage: 'thinking', messages, imagePaths, screenshots, message: '正在向上翻聊天记录…' })
+    }
+
+    // 滚回原来的位置(底部)
+    if (scrolled > 0) await scrollWindow(lastHwnd, -scrolled)
+
+    if (messages.length === cur.messages.length) {
+      // 没翻出新内容,恢复原结果
+      broadcastState(cur)
+      return
+    }
+    if (!isModelConfigured(cfg.model)) {
+      broadcastState({ ...base, stage: 'error', messages, imagePaths, screenshots, needSetup: true, error: '还没有配置 AI 模型。' })
+      return
+    }
+
+    broadcastState({ ...base, stage: 'thinking', messages, imagePaths, screenshots, message: '军师正在思考…' })
+    const t0 = Date.now()
+    const raw = await chatComplete(
+      cfg.model,
+      buildPromptMessages(messages, {
+        app: cur.app,
+        title: cur.title,
+        persona: cfg.persona,
+        replyCount: cfg.replyCount,
+        maxContextMessages: Math.max(cfg.maxContextMessages, Math.min(messages.length, 60))
+      })
+    )
+    const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
+    if (!result.replies.length) {
+      broadcastState({ ...base, stage: 'error', messages, imagePaths, screenshots, error: '模型返回的内容无法解析为回复建议,请重试。' })
+      return
+    }
+    broadcastState({
+      ...base,
+      stage: 'done',
+      messages,
+      imagePaths,
+      screenshots,
+      analysis: result.analysis,
+      replies: result.replies,
+      elapsedMs: Date.now() - t0
+    })
+    addHistory({
+      time: Date.now(),
+      app: cur.app,
+      title: cur.title,
+      transcript: buildTranscript(messages),
+      analysis: result.analysis,
+      replies: result.replies
+    })
+  } catch (e: any) {
+    broadcastState({ ...cur, stage: 'error', error: e?.message || String(e) })
   } finally {
     busy = false
   }
@@ -301,6 +433,10 @@ function setupIpc(): void {
   ipcMain.handle('wingman:get-state', () => lastState)
   ipcMain.handle('wingman:capture', () => {
     void runCaptureFlow()
+    return true
+  })
+  ipcMain.handle('wingman:load-more', () => {
+    void loadMoreContext()
     return true
   })
   ipcMain.handle('wingman:hide-panel', () => {
@@ -351,7 +487,7 @@ function createTray(): void {
   const icon = iconPath()
   const img = icon ? nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }) : nativeImage.createEmpty()
   tray = new Tray(img)
-  tray.setToolTip('聊天僚机')
+  tray.setToolTip('聊天军师')
   const refreshMenu = (): void => {
     const cfg = loadConfig()
     tray?.setContextMenu(
@@ -360,7 +496,7 @@ function createTray(): void {
         { label: '设置…', click: () => createSettingsWindow() },
         { type: 'separator' },
         {
-          label: '退出聊天僚机',
+          label: '退出聊天军师',
           click: () => {
             quitting = true
             app.quit()
@@ -382,12 +518,13 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
+  migrateLegacyUserData()
   app.on('second-instance', () => {
     createSettingsWindow()
   })
 
   app.whenReady().then(() => {
-    app.setAppUserModelId('cn.flowdash.chatwingman')
+    app.setAppUserModelId('cn.flowdash.chatstrategist')
     setupIpc()
     panelWin = createPanelWindow()
     createTray()

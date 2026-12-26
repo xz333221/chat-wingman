@@ -64,8 +64,13 @@ function hide(): void {
   void window.wingman.hidePanel()
 }
 
-function openShot(): void {
-  if (state.value.imagePath) void window.wingman.openShot(state.value.imagePath)
+function openShot(i = 0): void {
+  const p = state.value.imagePaths?.[i]
+  if (p) void window.wingman.openShot(p)
+}
+
+async function loadMore(): Promise<void> {
+  await window.wingman.loadMore()
 }
 
 const busy = computed(() => state.value.stage === 'capturing' || state.value.stage === 'thinking')
@@ -81,7 +86,7 @@ const appLabel = computed(() => state.value.app || '')
             <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
           </svg>
         </span>
-        <span class="brand-name">聊天僚机</span>
+        <span class="brand-name">聊天军师</span>
         <span v-if="appLabel" class="app-chip">{{ appLabel }}</span>
       </div>
       <div class="header-actions">
@@ -131,24 +136,31 @@ const appLabel = computed(() => state.value.app || '')
           <button v-if="state.needSetup" class="primary-btn" @click="openSettings">去设置模型</button>
           <button class="ghost-btn" @click="capture">重试</button>
         </div>
-        <button v-if="state.screenshot" class="shot-btn" @click="showShot = !showShot">
+        <button v-if="state.screenshots?.length" class="shot-btn" @click="showShot = !showShot">
           {{ showShot ? '收起截图' : '查看识别截图' }}
         </button>
-        <div v-if="showShot && state.screenshot" class="shot-wrap">
-          <img :src="state.screenshot" class="shot-img" alt="识别截图" @click="openShot" />
+        <div v-if="showShot && state.screenshots?.length" class="shot-wrap">
+          <img
+            v-for="(src, i) in state.screenshots"
+            :key="i"
+            :src="src"
+            class="shot-img"
+            alt="识别截图"
+            @click="openShot(i)"
+          />
         </div>
       </section>
 
       <!-- 结果 -->
       <template v-if="state.stage === 'done'">
-        <section v-if="state.messages?.length || state.screenshot" class="transcript">
+        <section v-if="state.messages?.length || state.screenshots?.length" class="transcript">
           <div class="transcript-head">
             <button class="transcript-toggle" @click="showTranscript = !showTranscript">
               <span>识别到的对话 · {{ state.messages?.length || 0 }} 条</span>
               <span class="chevron" :class="{ open: showTranscript }">▾</span>
             </button>
-            <button v-if="state.screenshot" class="shot-btn" @click="showShot = !showShot">
-              {{ showShot ? '收起截图' : '查看截图' }}
+            <button v-if="state.screenshots?.length" class="shot-btn" @click="showShot = !showShot">
+              {{ showShot ? '收起截图' : `查看截图(${state.screenshots.length})` }}
             </button>
           </div>
           <div v-if="showTranscript" class="bubbles">
@@ -156,8 +168,16 @@ const appLabel = computed(() => state.value.app || '')
               {{ m.text }}
             </div>
           </div>
-          <div v-if="showShot && state.screenshot" class="shot-wrap">
-            <img :src="state.screenshot" class="shot-img" alt="识别截图" title="点击用系统看图打开原图" @click="openShot" />
+          <div v-if="showShot && state.screenshots?.length" class="shot-wrap">
+            <img
+              v-for="(src, i) in state.screenshots"
+              :key="i"
+              :src="src"
+              class="shot-img"
+              alt="识别截图"
+              title="点击用系统看图打开原图"
+              @click="openShot(i)"
+            />
             <div class="shot-hint">这就是 OCR 用的截图 · 点击用系统看图打开原图</div>
           </div>
         </section>
@@ -184,6 +204,9 @@ const appLabel = computed(() => state.value.app || '')
         <div class="meta-line">
           <span v-if="state.elapsedMs">用时 {{ (state.elapsedMs / 1000).toFixed(1) }}s</span>
           <span v-if="state.title" class="meta-title">{{ state.title }}</span>
+          <button class="shot-btn" :disabled="busy" title="自动向上翻聊天记录,多截几张,把更早的对话也带上" @click="loadMore">
+            ↑ 加载更多上下文
+          </button>
         </div>
       </template>
     </main>
@@ -467,6 +490,9 @@ const appLabel = computed(() => state.value.app || '')
   border-radius: 6px;
   background: #0b0d10;
   cursor: zoom-in;
+}
+.shot-img + .shot-img {
+  margin-top: 8px;
 }
 .shot-hint {
   margin-top: 6px;

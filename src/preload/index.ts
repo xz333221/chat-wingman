@@ -14,6 +14,7 @@ const api = {
   setConfig: (cfg: WingmanConfig): Promise<SaveConfigResult> => ipcRenderer.invoke('wingman:set-config', cfg),
   getState: (): Promise<PanelState> => ipcRenderer.invoke('wingman:get-state'),
   capture: (): Promise<boolean> => ipcRenderer.invoke('wingman:capture'),
+  loadMore: (): Promise<boolean> => ipcRenderer.invoke('wingman:load-more'),
   hidePanel: (): Promise<void> => ipcRenderer.invoke('wingman:hide-panel'),
   openShot: (filePath: string): Promise<void> => ipcRenderer.invoke('wingman:open-shot', filePath),
   openShotDir: (): Promise<void> => ipcRenderer.invoke('wingman:open-shot-dir'),
