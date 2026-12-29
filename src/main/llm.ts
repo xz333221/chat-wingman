@@ -11,7 +11,7 @@ import type { HubModel, ModelConfig } from '../shared/types'
 export async function chatComplete(
   model: ModelConfig,
   messages: ChatCompletionMessage[],
-  opts: { temperature?: number; timeoutMs?: number } = {}
+  opts: { temperature?: number; timeoutMs?: number; images?: string[] } = {}
 ): Promise<string> {
   const url = chatCompletionsUrl(model.baseURL)
   if (!url) throw new Error('还没有填写模型接口地址(baseURL),请先到设置里配置')
@@ -19,6 +19,21 @@ export async function chatComplete(
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (model.apiKey?.trim()) headers.Authorization = `Bearer ${model.apiKey.trim()}`
+
+  // 有图片时:把最后一条 user 消息改成多模态内容(文本 + image_url)
+  const imgs = (opts.images || []).filter(Boolean)
+  const payloadMessages = messages.map((m, i) => {
+    if (i === messages.length - 1 && imgs.length && m.role === 'user') {
+      return {
+        role: m.role,
+        content: [
+          { type: 'text', text: m.content },
+          ...imgs.map((url) => ({ type: 'image_url', image_url: { url } }))
+        ]
+      }
+    }
+    return m
+  })
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 90000)
@@ -29,7 +44,7 @@ export async function chatComplete(
       signal: controller.signal,
       body: JSON.stringify({
         model: model.model.trim(),
-        messages,
+        messages: payloadMessages,
         temperature: opts.temperature ?? 0.9,
         stream: false
       })

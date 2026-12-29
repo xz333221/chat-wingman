@@ -40,6 +40,8 @@ export interface Suggestion {
 export interface SuggestResult {
   analysis: string
   replies: Suggestion[]
+  /** 截图直传时模型从截图里整理的对话(归属更准) */
+  transcript?: ChatMessage[]
 }
 
 export interface PersonaConfig {
@@ -78,6 +80,8 @@ export interface WingmanConfig {
   maxContextMessages: number
   /** 回复时优先参考「北疯小同学」语录 */
   useQuotes: boolean
+  /** 截屏直传多模态模型(推荐):模型自己看截图判断谁是谁;不支持图片的模型自动退回本地 OCR 文本 */
+  vision: boolean
 }
 
 /** 北疯小同学语录 */

@@ -11,6 +11,8 @@ export interface PromptOptions {
   rawTranscript?: string
   /** 匹配到的「北疯小同学」语录,优先参考 */
   quotes?: Quote[]
+  /** 本轮同时把聊天截图直接发给了模型(视觉理解):让模型以截图为准判断谁是谁 */
+  withImage?: boolean
 }
 
 export interface ChatCompletionMessage {
@@ -47,6 +49,13 @@ export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions
   )
   parts.push(transcript || '(空)')
 
+  if (opts.withImage) {
+    parts.push('')
+    parts.push(
+      '【截图说明】本轮附带了聊天窗口截图,请以截图为准判断每条消息是谁说的:截图中靠右(通常是绿色/彩色)的气泡是「我」发的,靠左(通常是白色/灰色)的气泡是「对方」发的。上面 OCR 识别出的对话文字仅供参考,OCR 可能把左右判反、漏字或把界面元素(时间、按钮、输入框提示)也认进来。'
+    )
+  }
+
   const p = opts.persona
   const personaLines: string[] = []
   if (p.myIdentity) personaLines.push(`- 我是谁: ${p.myIdentity}`)
@@ -75,7 +84,16 @@ export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions
 
   const n = Math.max(1, Math.min(5, opts.replyCount || 3))
   parts.push('')
-  parts.push(`请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"..."}]}`)
+  if (opts.withImage) {
+    parts.push(
+      `请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"..."}],"transcript":[{"side":"them","text":"..."},{"side":"me","text":"..."}]}`
+    )
+    parts.push(
+      '(transcript 是按截图里从上到下的顺序整理出的真实对话,忽略时间、按钮、输入框提示等界面元素;side 只能取 "me" 或 "them"——你从截图里判断谁说的)'
+    )
+  } else {
+    parts.push(`请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"..."}]}`)
+  }
 
   return [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -131,7 +149,18 @@ export function parseSuggestResult(raw: string, maxReplies = 5): SuggestResult {
       }
       if (replies.length >= maxReplies) break
     }
-    if (replies.length) return { analysis, replies }
+    // 截图直传时,模型会顺带返回它从截图里整理的对话(带正确的 me/them 归属)
+    let transcript: ChatMessage[] | undefined
+    if (Array.isArray(obj.transcript)) {
+      const list: ChatMessage[] = []
+      for (const m of obj.transcript) {
+        if (!m || typeof m.text !== 'string' || !m.text.trim()) continue
+        const s = String(m.side || '').toLowerCase()
+        list.push({ side: s === 'me' || s === '我' ? 'me' : 'them', text: m.text.trim() })
+      }
+      if (list.length) transcript = list
+    }
+    if (replies.length) return { analysis, replies, transcript }
   }
 
   // 兜底:把每行当成一条回复

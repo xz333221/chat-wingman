@@ -23,7 +23,8 @@ export const DEFAULT_CONFIG: WingmanConfig = {
     right: 0
   },
   maxContextMessages: 24,
-  useQuotes: true
+  useQuotes: true,
+  vision: true
 }
 
 /** 常见聊天软件的进程名 → 中文显示名 */

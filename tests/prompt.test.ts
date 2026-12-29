@@ -52,6 +52,18 @@ describe('buildPromptMessages', () => {
     expect(out[1].content).toContain('复制')
   })
 
+  it('withImage 时加截图说明并要求返回 transcript', () => {
+    const out = buildPromptMessages(msgs, {
+      persona: { myIdentity: '', otherIdentity: '', relation: '', style: '', taboo: '' },
+      replyCount: 3,
+      withImage: true
+    })
+    expect(out[1].content).toContain('【截图说明】')
+    expect(out[1].content).toContain('transcript')
+    expect(out[1].content).toContain('靠右')
+    expect(out[1].content).toContain('气泡')
+  })
+
   it('人设全部留空时提示模型自行判断', () => {
     const out = buildPromptMessages(msgs, {
       persona: { myIdentity: '', otherIdentity: '', relation: '', style: '', taboo: '' },
@@ -85,6 +97,26 @@ describe('parseSuggestResult', () => {
   it('无法解析时按行兜底', () => {
     const r = parseSuggestResult('1. 好呀\n2. 没问题\n- 走吧')
     expect(r.replies.map((x) => x.text)).toEqual(['好呀', '没问题', '走吧'])
+  })
+
+  it('解析 transcript(截图直传时模型整理的对话)', () => {
+    const r = parseSuggestResult(
+      JSON.stringify({
+        analysis: 'a',
+        replies: [{ style: 's', text: 't' }],
+        transcript: [
+          { side: 'them', text: '你好' },
+          { side: 'me', text: '你好呀' },
+          { side: '我', text: '我是程序员' },
+          { side: 'garbage', text: '   ' }
+        ]
+      })
+    )
+    expect(r.transcript).toEqual([
+      { side: 'them', text: '你好' },
+      { side: 'me', text: '你好呀' },
+      { side: 'me', text: '我是程序员' }
+    ])
   })
 
   it('限制最大条数', () => {

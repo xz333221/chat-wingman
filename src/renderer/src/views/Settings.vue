@@ -10,7 +10,8 @@ const cfg = reactive<WingmanConfig>({
   autoPaste: true,
   crop: { top: 0, bottom: 0, left: 0, right: 0 },
   maxContextMessages: 24,
-  useQuotes: true
+  useQuotes: true,
+  vision: true
 })
 
 const loaded = ref(false)
@@ -276,6 +277,13 @@ function fmtTime(t: number): string {
           <label class="switch">
             <input v-model="cfg.useQuotes" type="checkbox" />
             <span>{{ cfg.useQuotes ? '已开启' : '已关闭' }}</span>
+          </label>
+        </div>
+        <div class="field">
+          <label>截图直传大模型(模型看图判断谁是谁,推荐;不支持图片的模型会自动退回本地 OCR 文字)</label>
+          <label class="switch">
+            <input v-model="cfg.vision" type="checkbox" />
+            <span>{{ cfg.vision ? '已开启' : '已关闭' }}</span>
           </label>
         </div>
       </div>

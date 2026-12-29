@@ -238,25 +238,43 @@ async function runCaptureFlow(): Promise<void> {
     })
 
     const t0 = Date.now()
-    const raw = await chatComplete(
-      cfg.model,
-      buildPromptMessages(messages, {
-        app: appName,
-        title: cap.window.title,
-        persona: cfg.persona,
-        replyCount: cfg.replyCount,
-        maxContextMessages: cfg.maxContextMessages,
-        quotes: cfg.useQuotes ? matchQuotes(transcript, 8) : undefined
-      })
-    )
+    const useVision = cfg.vision && shot.screenshots.length > 0
+    const promptOpts = {
+      app: appName,
+      title: cap.window.title,
+      persona: cfg.persona,
+      replyCount: cfg.replyCount,
+      maxContextMessages: cfg.maxContextMessages,
+      quotes: cfg.useQuotes ? matchQuotes(transcript, 8) : undefined,
+      withImage: useVision
+    }
+    let raw: string
+    if (useVision) {
+      try {
+        // 截屏直接给多模态模型:让模型自己看气泡左右判断谁是谁(OCR 文本只作参考)
+        raw = await chatComplete(cfg.model, buildPromptMessages(messages, promptOpts), {
+          images: [shot.screenshots[0]]
+        })
+      } catch {
+        // 模型不支持图片输入(或请求失败)→ 退回纯文字(本地 OCR 结果)
+        raw = await chatComplete(cfg.model, buildPromptMessages(messages, { ...promptOpts, withImage: false }))
+      }
+    } else {
+      raw = await chatComplete(cfg.model, buildPromptMessages(messages, promptOpts))
+    }
     const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
+
+    // 截图直传时,模型会顺手返回它整理的对话(左右归属更准),用它替换 OCR 版的对话
+    const finalMessages = result.transcript?.length ? result.transcript : messages
+    const finalTranscript = buildTranscript(finalMessages)
 
     if (!result.replies.length) {
       broadcastState({
         stage: 'error',
         app: appName,
         title: cap.window.title,
-        messages,
+        messages: finalMessages,
+        ...shot,
         error: '模型返回的内容无法解析为回复建议,请重试。'
       })
       return
@@ -266,7 +284,7 @@ async function runCaptureFlow(): Promise<void> {
       stage: 'done',
       app: appName,
       title: cap.window.title,
-      messages,
+      messages: finalMessages,
       ...shot,
       analysis: result.analysis,
       replies: result.replies,
@@ -277,7 +295,7 @@ async function runCaptureFlow(): Promise<void> {
       time: Date.now(),
       app: appName,
       title: cap.window.title,
-      transcript,
+      transcript: finalTranscript,
       analysis: result.analysis,
       replies: result.replies
     })
@@ -369,26 +387,37 @@ async function loadMoreContext(): Promise<void> {
 
     broadcastState({ ...base, stage: 'thinking', messages, imagePaths, screenshots, message: '军师正在思考…' })
     const t0 = Date.now()
-    const raw = await chatComplete(
-      cfg.model,
-      buildPromptMessages(messages, {
-        app: cur.app,
-        title: cur.title,
-        persona: cfg.persona,
-        replyCount: cfg.replyCount,
-        maxContextMessages: Math.max(cfg.maxContextMessages, Math.min(messages.length, 60)),
-        quotes: cfg.useQuotes ? matchQuotes(buildTranscript(messages), 8) : undefined
-      })
-    )
+    const promptOpts = {
+      app: cur.app,
+      title: cur.title,
+      persona: cfg.persona,
+      replyCount: cfg.replyCount,
+      maxContextMessages: Math.max(cfg.maxContextMessages, Math.min(messages.length, 60)),
+      quotes: cfg.useQuotes ? matchQuotes(buildTranscript(messages), 8) : undefined,
+      withImage: cfg.vision && screenshots.length > 0
+    }
+    let raw: string
+    if (promptOpts.withImage) {
+      try {
+        raw = await chatComplete(cfg.model, buildPromptMessages(messages, promptOpts), {
+          images: screenshots.slice(0, 4)
+        })
+      } catch {
+        raw = await chatComplete(cfg.model, buildPromptMessages(messages, { ...promptOpts, withImage: false }))
+      }
+    } else {
+      raw = await chatComplete(cfg.model, buildPromptMessages(messages, promptOpts))
+    }
     const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
+    const finalMessages = result.transcript?.length ? result.transcript : messages
     if (!result.replies.length) {
-      broadcastState({ ...base, stage: 'error', messages, imagePaths, screenshots, error: '模型返回的内容无法解析为回复建议,请重试。' })
+      broadcastState({ ...base, stage: 'error', messages: finalMessages, imagePaths, screenshots, error: '模型返回的内容无法解析为回复建议,请重试。' })
       return
     }
     broadcastState({
       ...base,
       stage: 'done',
-      messages,
+      messages: finalMessages,
       imagePaths,
       screenshots,
       analysis: result.analysis,
@@ -399,7 +428,7 @@ async function loadMoreContext(): Promise<void> {
       time: Date.now(),
       app: cur.app,
       title: cur.title,
-      transcript: buildTranscript(messages),
+      transcript: buildTranscript(finalMessages),
       analysis: result.analysis,
       replies: result.replies
     })
