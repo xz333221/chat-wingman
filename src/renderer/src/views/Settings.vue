@@ -123,6 +123,13 @@ function openShotDir(): void {
   void window.wingman.openShotDir()
 }
 
+/** 历史记录里的句子:点一下复制到剪贴板 */
+async function copyHistoryText(text: string): Promise<void> {
+  if (!text) return
+  await window.wingman.copy(text)
+  flash('已复制到剪贴板')
+}
+
 async function clearHistory(): Promise<void> {
   await window.wingman.clearHistory()
   history.value = []
@@ -326,8 +333,19 @@ function fmtTime(t: number): string {
           <span class="hist-app">{{ h.app || '聊天' }}</span>
           <span class="hist-time">{{ fmtTime(h.time) }}</span>
         </div>
-        <div v-if="h.analysis" class="hist-analysis">{{ h.analysis }}</div>
-        <div v-for="(r, j) in h.replies" :key="j" class="hist-reply">
+        <div
+          v-if="h.analysis"
+          class="hist-analysis hist-copy"
+          title="点击复制"
+          @click="copyHistoryText(h.analysis)"
+        >{{ h.analysis }}</div>
+        <div
+          v-for="(r, j) in h.replies"
+          :key="j"
+          class="hist-reply hist-copy"
+          title="点击复制"
+          @click="copyHistoryText(r.text)"
+        >
           <span class="hist-style">{{ r.style }}</span>{{ r.text }}
         </div>
       </div>
@@ -666,6 +684,18 @@ function fmtTime(t: number): string {
   font-size: 11px;
   color: var(--accent);
   margin-right: 6px;
+}
+.hist-copy {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin-left: -6px;
+  margin-right: -6px;
+  transition: background 0.15s, color 0.15s;
+}
+.hist-copy:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .foot-space {
