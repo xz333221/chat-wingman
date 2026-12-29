@@ -259,7 +259,7 @@ function fmtTime(t: number): string {
         </div>
         <div class="field">
           <label>回复建议数量</label>
-          <input v-model.number="cfg.replyCount" type="number" min="1" max="5" />
+          <input v-model.number="cfg.replyCount" type="number" min="1" max="6" />
         </div>
         <div class="field">
           <label>上下文最多取几条消息</label>

@@ -28,6 +28,17 @@ describe('北疯小同学语录匹配', () => {
     expect(res.some((q) => q.kind === '情话')).toBe(true)
   })
 
+  it('没有任何相关命中时,兜底给几条万金油语录', () => {
+    const res = matchQuotes('啊啊啊啊', 6)
+    expect(res.length).toBeGreaterThan(0)
+    expect(res.length).toBeLessThanOrEqual(6)
+  })
+
+  it('打招呼/自我介绍场景也能匹配到接话类语录', () => {
+    const res = matchQuotes('对方: 你好\n我: 你好呀 我是一名程序员\n对方: 你好', 8)
+    expect(res.some((q) => q.kind === '接话')).toBe(true)
+  })
+
   it('每类最多 3 条', () => {
     const res = matchQuotes('对方: 我喜欢你 我喜欢你 我喜欢你 你真好看', 20)
     const count = res.filter((q) => q.kind === '情话').length

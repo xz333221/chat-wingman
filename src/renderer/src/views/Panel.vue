@@ -8,6 +8,7 @@ const autoPaste = ref(true)
 const toast = ref('')
 const showTranscript = ref(false)
 const showShot = ref(false)
+const showQuotes = ref(false)
 const pasteMode = ref(false)
 const pasteText = ref('')
 let offState: (() => void) | undefined
@@ -28,6 +29,7 @@ onMounted(async () => {
   offState = window.wingman.onState((s) => {
     state.value = s
     if (s.stage !== 'done') showTranscript.value = false
+    if (s.stage !== 'done') showQuotes.value = false
     if (s.stage !== 'done' && s.stage !== 'error') showShot.value = false
     // 开始识别 / 思考时,退出粘贴输入界面让结果露出来
     if (s.stage === 'capturing' || s.stage === 'thinking') pasteMode.value = false
@@ -247,6 +249,19 @@ const appLabel = computed(() => state.value.app || '')
           <span class="analysis-text">{{ state.analysis }}</span>
         </section>
 
+        <section v-if="state.quotes?.length" class="quotes-ref">
+          <button class="transcript-toggle" @click="showQuotes = !showQuotes">
+            <span>北疯语录参考 · {{ state.quotes.length }} 条</span>
+            <span class="chevron" :class="{ open: showQuotes }">▾</span>
+          </button>
+          <div v-if="showQuotes" class="quotes-list">
+            <div v-for="(q, i) in state.quotes" :key="i" class="quote-item">
+              <span class="style-tag">{{ q.kind }}</span>
+              <span class="quote-text">{{ q.text }}</span>
+            </div>
+          </div>
+        </section>
+
         <section class="replies">
           <div v-for="(r, i) in state.replies" :key="i" class="reply-card">
             <div class="reply-head">
@@ -254,6 +269,7 @@ const appLabel = computed(() => state.value.app || '')
               <span v-if="i === 0" class="best-tag">首选</span>
             </div>
             <div class="reply-text">{{ r.text }}</div>
+            <div v-if="r.quote" class="reply-quote" :title="r.quote">✦ 化用语录：{{ r.quote }}</div>
             <div class="reply-actions">
               <button class="ghost-btn small" @click="copyReply(r.text)">复制</button>
               <button v-if="autoPaste" class="accent-btn small" @click="pasteReply(r.text)">粘贴发送</button>
@@ -669,6 +685,45 @@ const appLabel = computed(() => state.value.app || '')
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.reply-quote {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 北疯语录参考 */
+.quotes-ref {
+  background: var(--surface);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.quotes-list {
+  padding: 0 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.quote-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.quote-item .style-tag {
+  flex: none;
+  margin-top: 2px;
+}
+.quote-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
 }
 .reply-actions {
   display: flex;

@@ -119,6 +119,26 @@ describe('parseSuggestResult', () => {
     ])
   })
 
+  it('解析 reply 的 quote 字段(化用的语录原文)', () => {
+    const r = parseSuggestResult(
+      '{"analysis":"","replies":[{"style":"幽默","text":"t","quote":"就像一朵花,我喜欢它,我没必要把它摘下。"},{"style":"简洁","text":"t2","quote":""}]}'
+    )
+    expect(r.replies[0].quote).toBe('就像一朵花,我喜欢它,我没必要把它摘下。')
+    expect(r.replies[1].quote).toBeUndefined()
+  })
+
+  it('给了语录时提示优先参考并至少 1~2 条带语录味', () => {
+    const out = buildPromptMessages(msgs, {
+      persona: { myIdentity: '', otherIdentity: '', relation: '', style: '', taboo: '' },
+      replyCount: 5,
+      quotes: [{ kind: '情话', text: '就像一朵花,我喜欢它,我没必要把它摘下。', scene: '喜欢一个人但不必占有' }]
+    })
+    expect(out[1].content).toContain('【北疯小同学语录参考】')
+    expect(out[1].content).toContain('1~2 条')
+    expect(out[1].content).toContain('quote')
+    expect(out[1].content).toContain('5 条')
+  })
+
   it('限制最大条数', () => {
     const many = JSON.stringify({ analysis: '', replies: Array.from({ length: 10 }, (_, i) => ({ style: 's', text: `t${i}` })) })
     expect(parseSuggestResult(many, 3).replies).toHaveLength(3)

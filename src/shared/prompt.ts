@@ -28,10 +28,10 @@ const SYSTEM_PROMPT = `你是一位顶级的聊天军师,专门帮用户"看起�
 1. 回复要像真人在微信/QQ 里打字:口语、自然、简短(一般 5~30 字),不要书面语,不要"首先其次",不要用 emoji 堆砌,不要暴露 AI 痕迹。
 2. 每条回复风格不同(例如:高情商、幽默、真诚、暧昧/推进关系、简洁),贴合当前上下文和对方的情绪。
 3. 如果对方在提问/邀约/试探,回复要接得住话,并顺势推进对话。
-4. 如果用户消息里给了【北疯小同学语录参考】,要优先参考这些语录——可以直接引用原句,也可以化用他的措辞、思路和语气,让它恰到好处地用在当前语境里。
+4. 如果用户消息里给了【北疯小同学语录参考】,要优先参考这些语录——可以直接引用原句,也可以改几个字化用他的措辞、思路和语气用在当前语境里;至少要有 1~2 条回复明显带这些语录的影子,并在该条回复的 quote 字段写上用的是哪条语录原文。
 5. 先给一句不超过 30 字的局势分析(对方意图 + 建议方向)。
 6. 严格输出 JSON,不要 markdown 代码块以外的任何内容:
-{"analysis":"...","replies":[{"style":"高情商","text":"..."}]}`
+{"analysis":"...","replies":[{"style":"高情商","text":"...","quote":""}]}`
 
 export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions): ChatCompletionMessage[] {
   const rawTranscript = (opts.rawTranscript || '').trim().slice(-6000)
@@ -75,24 +75,27 @@ export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions
   if (opts.quotes?.length) {
     parts.push('')
     parts.push(
-      '【北疯小同学语录参考】(特别要求:优先参考下面的语录来回复 —— 可以直接引用原句,也可以化用他的措辞、思路和语气;要贴合当前语境,不合适就换一条或干脆不用,不要生搬硬套)'
+      '【北疯小同学语录参考】(特别要求:下面的语录要优先参考使用 —— 可以直接引用原句,也可以稍作改动化用它的措辞、思路或语气,贴合当前语境即可;请让至少 1~2 条回复明显带有语录味,并在该条回复的 quote 字段里写上用的是哪条语录原文)'
     )
     for (const q of opts.quotes) {
       parts.push(`- [${q.kind}] ${q.text}${q.scene ? ` (场景: ${q.scene})` : ''}`)
     }
   }
 
-  const n = Math.max(1, Math.min(5, opts.replyCount || 3))
+  const n = Math.max(1, Math.min(6, opts.replyCount || 5))
   parts.push('')
   if (opts.withImage) {
     parts.push(
-      `请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"..."}],"transcript":[{"side":"them","text":"..."},{"side":"me","text":"..."}]}`
+      `请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"...","quote":"..."}],"transcript":[{"side":"them","text":"..."},{"side":"me","text":"..."}]}`
     )
     parts.push(
-      '(transcript 是按截图里从上到下的顺序整理出的真实对话,忽略时间、按钮、输入框提示等界面元素;side 只能取 "me" 或 "them"——你从截图里判断谁说的)'
+      '(transcript 是按截图里从上到下的顺序整理出的真实对话,忽略时间、按钮、输入框提示等界面元素;side 只能取 "me" 或 "them"——你从截图里判断谁说的。quote 写这条回复化用/引用的语录原文,没用就留空字符串)'
     )
   } else {
-    parts.push(`请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"..."}]}`)
+    parts.push(
+      `请给出 ${n} 条回复建议,严格按 JSON 输出:{"analysis":"...","replies":[{"style":"...","text":"...","quote":"..."}]}`
+    )
+    parts.push('(quote 写这条回复化用/引用的语录原文,没用就留空字符串)')
   }
 
   return [
@@ -142,9 +145,11 @@ export function parseSuggestResult(raw: string, maxReplies = 5): SuggestResult {
       if (typeof r === 'string' && r.trim()) {
         replies.push({ style: '回复', text: r.trim() })
       } else if (r && typeof r === 'object' && typeof r.text === 'string' && r.text.trim()) {
+        const quote = typeof r.quote === 'string' && r.quote.trim() ? r.quote.trim() : undefined
         replies.push({
           style: String(r.style || r.tone || r.label || '回复').trim(),
-          text: r.text.trim()
+          text: r.text.trim(),
+          ...(quote ? { quote } : {})
         })
       }
       if (replies.length >= maxReplies) break

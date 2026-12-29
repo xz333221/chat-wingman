@@ -239,13 +239,14 @@ async function runCaptureFlow(): Promise<void> {
 
     const t0 = Date.now()
     const useVision = cfg.vision && shot.screenshots.length > 0
+    const matchedQuotes = cfg.useQuotes ? matchQuotes(transcript, 8) : []
     const promptOpts = {
       app: appName,
       title: cap.window.title,
       persona: cfg.persona,
       replyCount: cfg.replyCount,
       maxContextMessages: cfg.maxContextMessages,
-      quotes: cfg.useQuotes ? matchQuotes(transcript, 8) : undefined,
+      quotes: matchedQuotes.length ? matchedQuotes : undefined,
       withImage: useVision
     }
     let raw: string
@@ -286,6 +287,7 @@ async function runCaptureFlow(): Promise<void> {
       title: cap.window.title,
       messages: finalMessages,
       ...shot,
+      quotes: matchedQuotes,
       analysis: result.analysis,
       replies: result.replies,
       elapsedMs: Date.now() - t0
@@ -387,13 +389,14 @@ async function loadMoreContext(): Promise<void> {
 
     broadcastState({ ...base, stage: 'thinking', messages, imagePaths, screenshots, message: '军师正在思考…' })
     const t0 = Date.now()
+    const matchedQuotes = cfg.useQuotes ? matchQuotes(buildTranscript(messages), 8) : []
     const promptOpts = {
       app: cur.app,
       title: cur.title,
       persona: cfg.persona,
       replyCount: cfg.replyCount,
       maxContextMessages: Math.max(cfg.maxContextMessages, Math.min(messages.length, 60)),
-      quotes: cfg.useQuotes ? matchQuotes(buildTranscript(messages), 8) : undefined,
+      quotes: matchedQuotes.length ? matchedQuotes : undefined,
       withImage: cfg.vision && screenshots.length > 0
     }
     let raw: string
@@ -420,6 +423,7 @@ async function loadMoreContext(): Promise<void> {
       messages: finalMessages,
       imagePaths,
       screenshots,
+      quotes: matchedQuotes,
       analysis: result.analysis,
       replies: result.replies,
       elapsedMs: Date.now() - t0
@@ -464,6 +468,7 @@ async function runManualSuggest(text: string): Promise<void> {
     }
     broadcastState({ stage: 'thinking', manual: true, app: '手动粘贴', messages, message: '军师正在思考…' })
     const t0 = Date.now()
+    const matchedQuotes = cfg.useQuotes ? matchQuotes(structured ? buildTranscript(messages) : rawText, 8) : []
     const raw = await chatComplete(
       cfg.model,
       buildPromptMessages(messages, {
@@ -472,12 +477,12 @@ async function runManualSuggest(text: string): Promise<void> {
         replyCount: cfg.replyCount,
         maxContextMessages: Math.max(cfg.maxContextMessages, 60),
         rawTranscript: structured ? undefined : rawText,
-        quotes: cfg.useQuotes ? matchQuotes(structured ? buildTranscript(messages) : rawText, 8) : undefined
+        quotes: matchedQuotes.length ? matchedQuotes : undefined
       })
     )
     const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
     if (!result.replies.length) {
-      broadcastState({ stage: 'error', manual: true, app: '手动粘贴', messages, error: '模型返回的内容无法解析为回复建议,请重试。' })
+      broadcastState({ stage: 'error', manual: true, app: '手动粘贴', messages, quotes: matchedQuotes, error: '模型返回的内容无法解析为回复建议,请重试。' })
       return
     }
     broadcastState({
@@ -485,6 +490,7 @@ async function runManualSuggest(text: string): Promise<void> {
       manual: true,
       app: '手动粘贴',
       messages,
+      quotes: matchedQuotes,
       analysis: result.analysis,
       replies: result.replies,
       elapsedMs: Date.now() - t0

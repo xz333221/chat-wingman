@@ -14,7 +14,7 @@ export const DEFAULT_CONFIG: WingmanConfig = {
     taboo: ''
   },
   hotkey: 'Alt+Q',
-  replyCount: 3,
+  replyCount: 5,
   autoPaste: true,
   crop: {
     top: 0,

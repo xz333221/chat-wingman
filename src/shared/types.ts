@@ -35,6 +35,8 @@ export interface ChatMessage {
 export interface Suggestion {
   style: string
   text: string
+  /** 这条回复化用/引用的北疯语录原文(模型填写) */
+  quote?: string
 }
 
 export interface SuggestResult {
@@ -110,6 +112,8 @@ export interface PanelState {
   screenshots?: string[]
   /** 来自「手动粘贴聊天记录」模式(没有截图、不能加载更多上下文) */
   manual?: boolean
+  /** 本轮匹配到、交给模型参考的北疯语录 */
+  quotes?: Quote[]
 }
 
 export interface HistoryItem {
