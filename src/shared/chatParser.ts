@@ -25,10 +25,52 @@ interface WorkingLine extends OcrLine {
   lastBottom: number
 }
 
+/** 在一组边缘坐标里找"对齐列":按宽度的 3% 分桶,取条数最多(≥2 条)的桶的中位数 */
+function findEdgeColumn(values: number[], lo: number, hi: number, imageWidth: number): number | null {
+  const bucket = Math.max(4, imageWidth * 0.03)
+  const map = new Map<number, number[]>()
+  for (const v of values) {
+    if (v < lo || v > hi) continue
+    const k = Math.round(v / bucket)
+    const arr = map.get(k)
+    if (arr) arr.push(v)
+    else map.set(k, [v])
+  }
+  let best: number[] | null = null
+  for (const arr of map.values()) if (!best || arr.length > best.length) best = arr
+  if (!best || best.length < 2) return null
+  const sorted = [...best].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+
+/**
+ * 判断每行是「我」还是「对方」发的。
+ *  - 「我」的气泡是右对齐的 → 右边缘会聚成一列(meCol)
+ *  - 「对方」的气泡是左对齐的 → 左边缘会聚成一列(themCol)
+ *  - 优先看边缘贴齐哪一列(长气泡的中心点会偏左,只看中心会判反)
+ *  - 两边都没贴齐时,才退回"中心点在右半 → 我"的老规则
+ */
+export function classifySides(lines: OcrLine[], imageWidth: number): ChatSide[] {
+  const rightEdges = lines.map((l) => l.x + l.w)
+  const leftEdges = lines.map((l) => l.x)
+  const meCol = findEdgeColumn(rightEdges, imageWidth * 0.5, imageWidth, imageWidth)
+  const themCol = findEdgeColumn(leftEdges, 0, imageWidth * 0.6, imageWidth)
+  const tol = imageWidth * 0.08
+  return lines.map((l) => {
+    const dMe = meCol === null ? Infinity : Math.abs(l.x + l.w - meCol)
+    const dThem = themCol === null ? Infinity : Math.abs(l.x - themCol)
+    // 两边都贴齐(几乎占满整行的长气泡)时,按对方处理:对方的超长气泡更常见
+    if (dThem <= tol && dThem <= dMe) return 'them'
+    if (dMe <= tol) return 'me'
+    const centerRatio = (l.x + l.w / 2) / imageWidth
+    return centerRatio >= 0.58 ? 'me' : 'them'
+  })
+}
+
 /**
  * 把 OCR 行还原成聊天消息:
  *  - 按纵向位置排序
- *  - 气泡中心在窗口右半(>= 58%) → 我发的;否则 → 对方发的
+ *  - 按左/右对齐列判断说话人(见 classifySides)
  *  - 同一侧、纵向紧挨着的多行合并成一条消息(气泡内换行)
  */
 export function parseChatFromLines(lines: OcrLine[], imageWidth: number): ChatMessage[] {
@@ -39,10 +81,11 @@ export function parseChatFromLines(lines: OcrLine[], imageWidth: number): ChatMe
     .filter((l) => l.text.length > 0)
     .sort((a, b) => a.y - b.y || a.x - b.x)
 
+  const sides = classifySides(cleaned, imageWidth)
   const merged: WorkingLine[] = []
-  for (const l of cleaned) {
-    const centerRatio = (l.x + l.w / 2) / imageWidth
-    const side: ChatSide = centerRatio >= 0.58 ? 'me' : 'them'
+  for (let i = 0; i < cleaned.length; i++) {
+    const l = cleaned[i]
+    const side: ChatSide = sides[i]
     const prev = merged[merged.length - 1]
     const gap = prev ? l.y - prev.lastBottom : Infinity
     if (prev && prev.side === side && gap < Math.max(4, l.h * 0.45)) {

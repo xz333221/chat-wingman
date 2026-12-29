@@ -46,6 +46,30 @@ describe('parseChatFromLines', () => {
     ])
   })
 
+  it('长气泡(中心偏左)按右边缘对齐也能判成我 — 手机截图场景', () => {
+    const W = 440
+    const lines: OcrLine[] = [
+      { text: '你 好', x: 88, y: 100, w: 98, h: 40 },
+      { text: '你 好 呀', x: 298, y: 160, w: 90, h: 40 },
+      { text: '我 是 一 名 程 序 员 然 后 现 在 在 天 津 东 丽', x: 76, y: 220, w: 304, h: 40 },
+      { text: '这 个 是 我 的 个 人 网 站 上 边 有 我 的 联 系 方 式', x: 64, y: 300, w: 316, h: 40 }
+    ]
+    const msgs = parseChatFromLines(lines, W)
+    expect(msgs.map((m) => m.side)).toEqual(['them', 'me', 'me', 'me'])
+  })
+
+  it('对方发的长气泡(中心超过 58%)也不会判反', () => {
+    const W = 1000
+    const lines: OcrLine[] = [
+      { text: '第 一 条 对 方', x: 300, y: 100, w: 200, h: 24 },
+      { text: '我 发 的 一', x: 750, y: 140, w: 180, h: 24 },
+      { text: '我 发 的 二', x: 700, y: 180, w: 230, h: 24 },
+      { text: '对 方 发 的 一 条 很 长 很 长 的 消 息', x: 300, y: 220, w: 640, h: 24 }
+    ]
+    const msgs = parseChatFromLines(lines, W)
+    expect(msgs.map((m) => m.side)).toEqual(['them', 'me', 'me', 'them'])
+  })
+
   it('同一侧紧挨的多行合并成一条消息', () => {
     const lines: OcrLine[] = [
       { text: '今 天 加 班 好 累', x: 100, y: 100, w: 200, h: 24 },
