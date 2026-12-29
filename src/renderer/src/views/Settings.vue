@@ -9,7 +9,8 @@ const cfg = reactive<WingmanConfig>({
   replyCount: 3,
   autoPaste: true,
   crop: { top: 0, bottom: 0, left: 0, right: 0 },
-  maxContextMessages: 24
+  maxContextMessages: 24,
+  useQuotes: true
 })
 
 const loaded = ref(false)
@@ -268,6 +269,13 @@ function fmtTime(t: number): string {
           <label class="switch">
             <input v-model="cfg.autoPaste" type="checkbox" />
             <span>{{ cfg.autoPaste ? '已开启' : '已关闭' }}</span>
+          </label>
+        </div>
+        <div class="field">
+          <label>回复时优先参考「北疯小同学」语录(自动匹配最合适的几条)</label>
+          <label class="switch">
+            <input v-model="cfg.useQuotes" type="checkbox" />
+            <span>{{ cfg.useQuotes ? '已开启' : '已关闭' }}</span>
           </label>
         </div>
       </div>

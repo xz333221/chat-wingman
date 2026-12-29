@@ -16,6 +16,7 @@ import {
 } from '../shared/chatParser'
 import { isModelConfigured } from '../shared/modelEndpoint'
 import { buildPromptMessages, parseSuggestResult } from '../shared/prompt'
+import { matchQuotes } from '../shared/quotes'
 import type { ModelConfig, PanelState, SaveConfigResult, WingmanConfig, ZenModelOption } from '../shared/types'
 
 const isDev = !app.isPackaged
@@ -244,7 +245,8 @@ async function runCaptureFlow(): Promise<void> {
         title: cap.window.title,
         persona: cfg.persona,
         replyCount: cfg.replyCount,
-        maxContextMessages: cfg.maxContextMessages
+        maxContextMessages: cfg.maxContextMessages,
+        quotes: cfg.useQuotes ? matchQuotes(transcript, 8) : undefined
       })
     )
     const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
@@ -374,7 +376,8 @@ async function loadMoreContext(): Promise<void> {
         title: cur.title,
         persona: cfg.persona,
         replyCount: cfg.replyCount,
-        maxContextMessages: Math.max(cfg.maxContextMessages, Math.min(messages.length, 60))
+        maxContextMessages: Math.max(cfg.maxContextMessages, Math.min(messages.length, 60)),
+        quotes: cfg.useQuotes ? matchQuotes(buildTranscript(messages), 8) : undefined
       })
     )
     const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))
@@ -439,7 +442,8 @@ async function runManualSuggest(text: string): Promise<void> {
         persona: cfg.persona,
         replyCount: cfg.replyCount,
         maxContextMessages: Math.max(cfg.maxContextMessages, 60),
-        rawTranscript: structured ? undefined : rawText
+        rawTranscript: structured ? undefined : rawText,
+        quotes: cfg.useQuotes ? matchQuotes(structured ? buildTranscript(messages) : rawText, 8) : undefined
       })
     )
     const result = parseSuggestResult(raw, Math.max(cfg.replyCount, 3))

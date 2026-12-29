@@ -76,6 +76,15 @@ export interface WingmanConfig {
   autoPaste: boolean
   crop: CropConfig
   maxContextMessages: number
+  /** 回复时优先参考「北疯小同学」语录 */
+  useQuotes: boolean
+}
+
+/** 北疯小同学语录 */
+export interface Quote {
+  kind: string
+  text: string
+  scene?: string
 }
 
 export type PanelStage = 'idle' | 'capturing' | 'thinking' | 'done' | 'error'

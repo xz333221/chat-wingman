@@ -1,4 +1,4 @@
-import type { ChatMessage, PersonaConfig, SuggestResult, Suggestion } from './types'
+import type { ChatMessage, PersonaConfig, Quote, SuggestResult, Suggestion } from './types'
 import { buildTranscript, tailMessages } from './chatParser'
 
 export interface PromptOptions {
@@ -9,6 +9,8 @@ export interface PromptOptions {
   maxContextMessages?: number
   /** 手动粘贴的原始聊天记录(不走 messages → transcript 的拼接) */
   rawTranscript?: string
+  /** 匹配到的「北疯小同学」语录,优先参考 */
+  quotes?: Quote[]
 }
 
 export interface ChatCompletionMessage {
@@ -24,8 +26,9 @@ const SYSTEM_PROMPT = `你是一位顶级的聊天军师,专门帮用户"看起�
 1. 回复要像真人在微信/QQ 里打字:口语、自然、简短(一般 5~30 字),不要书面语,不要"首先其次",不要用 emoji 堆砌,不要暴露 AI 痕迹。
 2. 每条回复风格不同(例如:高情商、幽默、真诚、暧昧/推进关系、简洁),贴合当前上下文和对方的情绪。
 3. 如果对方在提问/邀约/试探,回复要接得住话,并顺势推进对话。
-4. 先给一句不超过 30 字的局势分析(对方意图 + 建议方向)。
-5. 严格输出 JSON,不要 markdown 代码块以外的任何内容:
+4. 如果用户消息里给了【北疯小同学语录参考】,要优先参考这些语录——可以直接引用原句,也可以化用他的措辞、思路和语气,让它恰到好处地用在当前语境里。
+5. 先给一句不超过 30 字的局势分析(对方意图 + 建议方向)。
+6. 严格输出 JSON,不要 markdown 代码块以外的任何内容:
 {"analysis":"...","replies":[{"style":"高情商","text":"..."}]}`
 
 export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions): ChatCompletionMessage[] {
@@ -58,6 +61,16 @@ export function buildPromptMessages(messages: ChatMessage[], opts: PromptOptions
   } else {
     parts.push('')
     parts.push('【人设信息】用户没有预设人设,请根据聊天记录自行判断双方的身份、关系和当前氛围,再决定合适的语气。')
+  }
+
+  if (opts.quotes?.length) {
+    parts.push('')
+    parts.push(
+      '【北疯小同学语录参考】(特别要求:优先参考下面的语录来回复 —— 可以直接引用原句,也可以化用他的措辞、思路和语气;要贴合当前语境,不合适就换一条或干脆不用,不要生搬硬套)'
+    )
+    for (const q of opts.quotes) {
+      parts.push(`- [${q.kind}] ${q.text}${q.scene ? ` (场景: ${q.scene})` : ''}`)
+    }
   }
 
   const n = Math.max(1, Math.min(5, opts.replyCount || 3))
