@@ -1,18 +1,25 @@
 :root {
-  --bg: #0f1115;
-  --surface: #171a20;
-  --surface-2: #1e222a;
-  --surface-3: #262b35;
-  --text: #e8eaf0;
-  --text-dim: #9aa3b2;
-  --text-faint: #6b7383;
-  --accent: #3ddc97;
-  --accent-ink: #06281a;
-  --accent-soft: rgba(61, 220, 151, 0.12);
-  --warn: #f0b429;
-  --danger: #ef6b6b;
-  --radius: 10px;
-  --font: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  /* 纸感编辑风:暖纸、墨、朱砂 */
+  --paper: #f4f3ee;
+  --paper-2: #ebe9e2;
+  --sheet: #fcfbf8;
+  --white: #ffffff;
+  --ink: #1a1b18;
+  --ink-2: #4c4e46;
+  --ink-3: #87897f;
+  --ink-4: #aeb0a5;
+  --seal: #c4432b;
+  --seal-soft: rgba(196, 67, 43, 0.1);
+  --sage: #2f6b52;
+  --sage-soft: rgba(47, 107, 82, 0.1);
+  --tint: #f2f0ea;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --font-sans: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  --font-serif: 'Georgia', 'Times New Roman', serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', 'SF Mono', monospace;
 }
 
 * {
@@ -27,24 +34,45 @@ body,
 }
 
 body {
-  font-family: var(--font);
+  font-family: var(--font-sans);
   font-size: 14px;
-  color: var(--text);
+  color: var(--ink);
   background: transparent;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   user-select: none;
 }
 
 button {
   font-family: inherit;
   cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(196, 67, 43, 0.2);
 }
 
 input,
-textarea,
-select {
+textarea {
   font-family: inherit;
   user-select: text;
+  -webkit-tap-highlight-color: transparent;
 }
 
 ::-webkit-scrollbar {
@@ -52,9 +80,41 @@ select {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2c323d;
-  border-radius: 4px;
+  background: rgba(26, 27, 24, 0.16);
+  border-radius: 99px;
+  background-clip: content-box;
+  border: 2px solid transparent;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(26, 27, 24, 0.28);
+  background-clip: content-box;
+  border: 2px solid transparent;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* 折叠展开:网格行高过渡,可中断 */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms var(--ease-out);
+}
+.collapse.open {
+  grid-template-rows: 1fr;
+}
+.collapse > .collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Toast 入场(可中断的 transition) */
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+.fade-slide-enter-from,
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
 }

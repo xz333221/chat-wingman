@@ -6,8 +6,6 @@
 
 ![推荐面板](docs/images/panel.png)
 
-![查看识别截图](docs/images/panel-shot.png)
-
 ## 它做什么
 
 1. 你在**任何**聊天软件里聊天(微信、QQ、钉钉、飞书、Telegram、Discord、网页聊天……)

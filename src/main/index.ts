@@ -135,7 +135,7 @@ function createSettingsWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     title: '聊天军师 · 设置',
-    backgroundColor: '#111317',
+    backgroundColor: '#f4f3ee',
     icon: iconPath(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

@@ -28,10 +28,11 @@ onMounted(async () => {
   state.value = await window.wingman.getState()
   offState = window.wingman.onState((s) => {
     state.value = s
-    if (s.stage !== 'done') showTranscript.value = false
-    if (s.stage !== 'done') showQuotes.value = false
+    if (s.stage !== 'done') {
+      showTranscript.value = false
+      showQuotes.value = false
+    }
     if (s.stage !== 'done' && s.stage !== 'error') showShot.value = false
-    // 开始识别 / 思考时,退出粘贴输入界面让结果露出来
     if (s.stage === 'capturing' || s.stage === 'thinking') pasteMode.value = false
   })
   offOpenPaste = window.wingman.onOpenPaste(() => {
@@ -47,7 +48,13 @@ onBeforeUnmount(() => {
 })
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape') void window.wingman.hidePanel()
+  if (e.key === 'Escape') {
+    if (pasteMode.value) {
+      pasteMode.value = false
+      return
+    }
+    void window.wingman.hidePanel()
+  }
 }
 
 async function capture(): Promise<void> {
@@ -56,21 +63,18 @@ async function capture(): Promise<void> {
 
 async function copyReply(text: string): Promise<void> {
   await window.wingman.copy(text)
-  flash('已复制到剪贴板')
+  flash('已复制回复')
+}
+
+async function pasteReply(text: string): Promise<void> {
+  const r = await window.wingman.paste(text)
+  flash(r.pasted ? '已粘贴到聊天窗口' : '已复制,请手动 Ctrl+V')
 }
 
 async function copyQuote(text?: string): Promise<void> {
   if (!text) return
   await window.wingman.copy(text)
   flash('已复制语录')
-}
-
-async function pasteReply(text: string): Promise<void> {
-  const r = await window.wingman.paste(text)
-  if (r.pasted) flash('已粘贴到聊天窗口')
-  else {
-    flash('已复制,请手动 Ctrl+V')
-  }
 }
 
 function openSettings(): void {
@@ -90,7 +94,6 @@ async function loadMore(): Promise<void> {
   await window.wingman.loadMore()
 }
 
-/** 进入「手动粘贴聊天记录」输入界面;剪贴板里有文字就自动带进来 */
 async function enterPasteMode(): Promise<void> {
   pasteMode.value = true
   try {
@@ -109,7 +112,7 @@ async function pasteFromClipboard(): Promise<void> {
   const t = await window.wingman.readClipboard()
   if (t && t.trim()) {
     pasteText.value = t
-    flash('已从剪贴板读取')
+    flash('已读取剪贴板')
   } else {
     flash('剪贴板里没有文字')
   }
@@ -123,35 +126,34 @@ async function submitPaste(): Promise<void> {
 
 const busy = computed(() => state.value.stage === 'capturing' || state.value.stage === 'thinking')
 const appLabel = computed(() => state.value.app || '')
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+const quoteCount = computed(() => state.value.quotes?.length || 0)
 </script>
 
 <template>
   <div class="panel">
-    <header class="header">
+    <header class="top">
       <div class="brand">
-        <span class="logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-          </svg>
-        </span>
+        <span class="seal">军</span>
         <span class="brand-name">聊天军师</span>
-        <span v-if="appLabel" class="app-chip">{{ appLabel }}</span>
+        <span v-if="appLabel && state.stage !== 'idle'" class="app-chip">{{ appLabel }}</span>
       </div>
-      <div class="header-actions">
-        <button class="icon-btn" title="重新识别" :disabled="busy" @click="capture">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <path d="M21 3v6h-6" />
+      <div class="tools">
+        <button class="tool-btn" title="重新识别" :disabled="busy" @click="capture">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 11a8 8 0 1 0-2.34 5.66" />
+            <path d="M20 4v7h-7" />
           </svg>
         </button>
-        <button class="icon-btn" title="设置" @click="openSettings">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        <button class="tool-btn" title="设置" @click="openSettings">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+            <circle cx="16" cy="7" r="2" />
+            <circle cx="10" cy="17" r="2" />
           </svg>
         </button>
-        <button class="icon-btn" title="隐藏 (Esc)" @click="hide">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button class="tool-btn" title="隐藏 (Esc)" @click="hide">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
@@ -159,167 +161,205 @@ const appLabel = computed(() => state.value.app || '')
     </header>
 
     <main class="body">
-      <!-- 手动粘贴聊天记录 -->
+      <!-- 手动粘贴输入 -->
       <section v-if="pasteMode" class="paste-view">
-        <div class="paste-head">
-          <span class="paste-title">粘贴聊天记录</span>
-          <button class="shot-btn" @click="pasteFromClipboard">从剪贴板读取</button>
+        <div class="section-head">
+          <span class="section-title">手动粘贴聊天记录</span>
+          <button class="link-btn" @click="pasteFromClipboard">读取剪贴板</button>
         </div>
         <textarea
           v-model="pasteText"
           class="paste-area"
           spellcheck="false"
-          placeholder="把聊天记录粘贴到这里(Ctrl+V)。&#10;&#10;· 可以直接粘贴从微信/QQ 复制的原文;&#10;· 也可以写成「对方: xxx」「我: xxx」一行一条,更准。"
+          placeholder="把聊天记录粘贴到这里(Ctrl+V)。&#10;&#10;可以直接粘从微信 / QQ 复制的原文;也可以按「对方: xxx」「我: xxx」一行一条写,更准。"
         />
-        <div class="paste-actions">
-          <button class="ghost-btn" @click="closePaste">返回</button>
-          <button class="primary-btn" :disabled="!pasteText.trim()" @click="submitPaste">生成回复</button>
+        <div class="paste-foot">
+          <button class="btn btn-ghost" @click="closePaste">返回</button>
+          <button class="btn btn-ink" :disabled="!pasteText.trim()" @click="submitPaste">生成回复</button>
         </div>
       </section>
 
       <template v-else>
-      <!-- 空闲 -->
-      <section v-if="state.stage === 'idle'" class="state-idle">
-        <div class="idle-ring">
-          <span class="kbd">{{ hotkey }}</span>
-        </div>
-        <h2 class="idle-title">按快捷键识别当前聊天</h2>
-        <p class="idle-desc">打开任意聊天窗口,按一下快捷键,军师帮你想好怎么回。</p>
-        <button class="primary-btn" @click="capture">立即识别</button>
-        <button class="ghost-btn" @click="enterPasteMode">粘贴聊天记录</button>
-      </section>
+        <!-- 空闲 -->
+        <section v-if="state.stage === 'idle'" class="center-state">
+          <div class="kbd-plate">{{ hotkey }}</div>
+          <h2 class="hero-title">按一下,替你想好怎么回</h2>
+          <p class="hero-desc">在任意聊天窗口按下快捷键,军师会看截图理解上下文,给你几条能直接发出去的话。</p>
+          <div class="hero-actions">
+            <button class="btn btn-ink" @click="capture">立即识别</button>
+            <button class="btn btn-paper" @click="enterPasteMode">粘贴聊天记录</button>
+          </div>
+        </section>
 
-      <!-- 识别中 / 思考中 -->
-      <section v-if="busy" class="state-busy">
-        <div class="spinner"></div>
-        <div class="busy-text">{{ state.message || '处理中…' }}</div>
-        <div v-if="state.title" class="busy-sub">{{ state.title }}</div>
-      </section>
+        <!-- 忙碌 -->
+        <section v-if="busy" class="busy-state">
+          <div class="busy-head">
+            <span class="dot-pulse"></span>
+            <span class="busy-msg">{{ state.message || '处理中…' }}</span>
+          </div>
+          <p v-if="state.title" class="busy-sub" :title="state.title">{{ state.title }}</p>
+          <div class="skeletons">
+            <div class="sk-card"><div class="sk-line w-40"></div><div class="sk-line w-90"></div></div>
+            <div class="sk-card"><div class="sk-line w-35"></div><div class="sk-line w-80"></div></div>
+            <div class="sk-card"><div class="sk-line w-45"></div><div class="sk-line w-70"></div></div>
+          </div>
+        </section>
 
-      <!-- 错误 -->
-      <section v-if="state.stage === 'error'" class="state-error">
-        <div class="error-badge">!</div>
-        <div class="error-text">{{ state.error }}</div>
-        <div class="error-actions">
-          <button v-if="state.needSetup" class="primary-btn" @click="openSettings">去设置模型</button>
-          <button class="ghost-btn" @click="capture">重试</button>
-        </div>
-        <button v-if="state.screenshots?.length" class="shot-btn" @click="showShot = !showShot">
-          {{ showShot ? '收起截图' : '查看识别截图' }}
-        </button>
-        <div v-if="showShot && state.screenshots?.length" class="shot-wrap">
-          <img
-            v-for="(src, i) in state.screenshots"
-            :key="i"
-            :src="src"
-            class="shot-img"
-            alt="识别截图"
-            @click="openShot(i)"
-          />
-        </div>
-      </section>
+        <!-- 错误 -->
+        <section v-if="state.stage === 'error'" class="error-state">
+          <div class="error-block">
+            <div class="error-label">提示</div>
+            <p class="error-text">{{ state.error }}</p>
+            <div class="error-actions">
+              <button v-if="state.needSetup" class="btn btn-ink" @click="openSettings">去设置模型</button>
+              <button class="btn btn-paper" @click="capture">重新识别</button>
+            </div>
+          </div>
+          <section v-if="state.screenshots?.length" class="fold-card">
+            <div class="fold-bar">
+              <button class="fold-main" @click="showShot = !showShot">
+                <span class="fold-title">本次识别用的截图</span>
+                <span class="chev" :class="{ open: showShot }">▾</span>
+              </button>
+            </div>
+            <div class="collapse" :class="{ open: showShot }">
+              <div class="collapse-inner">
+                <div class="shot-stack">
+                  <img
+                    v-for="(src, i) in state.screenshots"
+                    :key="i"
+                    :src="src"
+                    class="shot-img"
+                    alt="识别截图"
+                    title="点击用系统看图打开原图"
+                    @click="openShot(i)"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+        </section>
 
-      <!-- 结果 -->
-      <template v-if="state.stage === 'done'">
-        <section v-if="state.messages?.length || state.screenshots?.length" class="transcript">
-          <div class="transcript-head">
-            <button class="transcript-toggle" @click="showTranscript = !showTranscript">
-              <span>识别到的对话 · {{ state.messages?.length || 0 }} 条</span>
-              <span class="chevron" :class="{ open: showTranscript }">▾</span>
+        <!-- 结果 -->
+        <template v-if="state.stage === 'done'">
+          <!-- 对话与截图 -->
+          <section v-if="state.messages?.length || state.screenshots?.length" class="fold-card">
+            <div class="fold-bar">
+              <button class="fold-main" @click="showTranscript = !showTranscript">
+                <span class="fold-title">对话记录</span>
+                <span class="count-chip">{{ state.messages?.length || 0 }} 条</span>
+                <span class="chev" :class="{ open: showTranscript }">▾</span>
+              </button>
+              <button v-if="state.screenshots?.length" class="fold-side" @click="showShot = !showShot">
+                {{ showShot ? '收起截图' : `截图 ${state.screenshots.length}` }}
+              </button>
+            </div>
+            <div class="collapse" :class="{ open: showTranscript }">
+              <div class="collapse-inner">
+                <div class="bubbles">
+                  <div v-for="(m, i) in state.messages" :key="i" class="b-row" :class="m.side">
+                    <div class="b-bubble">{{ m.text }}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="collapse" :class="{ open: showShot }">
+              <div class="collapse-inner">
+                <div class="shot-stack">
+                  <img
+                    v-for="(src, i) in state.screenshots"
+                    :key="i"
+                    :src="src"
+                    class="shot-img"
+                    alt="识别截图"
+                    title="这就是 OCR 用的截图,点击用系统看图打开原图"
+                    @click="openShot(i)"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 局势 -->
+          <section v-if="state.analysis" class="stance">
+            <div class="stance-label">局势</div>
+            <p class="stance-text">{{ state.analysis }}</p>
+          </section>
+
+          <!-- 北疯语录参考 -->
+          <section v-if="quoteCount" class="fold-card">
+            <div class="fold-bar">
+              <button class="fold-main" @click="showQuotes = !showQuotes">
+                <span class="fold-title">北疯语录参考</span>
+                <span class="count-chip">{{ quoteCount }} 条</span>
+                <span class="chev" :class="{ open: showQuotes }">▾</span>
+              </button>
+              <span class="fold-hint">点开可复制</span>
+            </div>
+            <div class="collapse" :class="{ open: showQuotes }">
+              <div class="collapse-inner">
+                <div class="quote-list">
+                  <div
+                    v-for="(q, i) in state.quotes"
+                    :key="i"
+                    class="quote-row"
+                    title="点击复制这句语录"
+                    @click="copyQuote(q.text)"
+                  >
+                    <span class="quote-kind">{{ q.kind }}</span>
+                    <span class="quote-body">{{ q.text }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 回复建议 -->
+          <section class="replies">
+            <div v-for="(r, i) in state.replies" :key="i" class="reply-card">
+              <div class="card-head">
+                <span class="index">{{ pad2(i + 1) }}</span>
+                <span class="style-name">{{ r.style }}</span>
+                <span v-if="i === 0" class="best">首选</span>
+              </div>
+              <p class="reply-text">{{ r.text }}</p>
+              <div
+                v-if="r.quote"
+                class="used-quote"
+                title="点击复制这句语录"
+                @click="copyQuote(r.quote)"
+              >
+                <span class="used-mark">化用语录</span>
+                <span class="used-text">{{ r.quote }}</span>
+              </div>
+              <div class="card-actions">
+                <button class="btn-text" @click="copyReply(r.text)">复制</button>
+                <button v-if="autoPaste" class="btn btn-ink btn-sm" @click="pasteReply(r.text)">粘贴发送</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="meta-row">
+            <span class="meta-info">
+              <template v-if="state.elapsedMs">{{ (state.elapsedMs / 1000).toFixed(1) }}s · </template>
+              <span class="meta-title">{{ state.title || appLabel }}</span>
+            </span>
+            <button v-if="!state.manual" class="link-btn" :disabled="busy" title="自动向上翻聊天记录,多截几张,把更早的对话也带上" @click="loadMore">
+              ↑ 加载更多上下文
             </button>
-            <button v-if="state.screenshots?.length" class="shot-btn" @click="showShot = !showShot">
-              {{ showShot ? '收起截图' : `查看截图(${state.screenshots.length})` }}
-            </button>
           </div>
-          <div v-if="showTranscript" class="bubbles">
-            <div v-for="(m, i) in state.messages" :key="i" class="bubble" :class="m.side">
-              {{ m.text }}
-            </div>
-          </div>
-          <div v-if="showShot && state.screenshots?.length" class="shot-wrap">
-            <img
-              v-for="(src, i) in state.screenshots"
-              :key="i"
-              :src="src"
-              class="shot-img"
-              alt="识别截图"
-              title="点击用系统看图打开原图"
-              @click="openShot(i)"
-            />
-            <div class="shot-hint">这就是 OCR 用的截图 · 点击用系统看图打开原图</div>
-          </div>
-        </section>
-
-        <section v-if="state.analysis" class="analysis">
-          <span class="analysis-label">局势</span>
-          <span class="analysis-text">{{ state.analysis }}</span>
-        </section>
-
-        <section v-if="state.quotes?.length" class="quotes-ref">
-          <button class="transcript-toggle" @click="showQuotes = !showQuotes">
-            <span>北疯语录参考 · {{ state.quotes.length }} 条</span>
-            <span class="chevron" :class="{ open: showQuotes }">▾</span>
-          </button>
-          <div v-if="showQuotes" class="quotes-list">
-            <div
-              v-for="(q, i) in state.quotes"
-              :key="i"
-              class="quote-item"
-              title="点击复制"
-              @click="copyQuote(q.text)"
-            >
-              <span class="style-tag">{{ q.kind }}</span>
-              <span class="quote-text">{{ q.text }}</span>
-            </div>
-          </div>
-        </section>
-
-        <section class="replies">
-          <div v-for="(r, i) in state.replies" :key="i" class="reply-card">
-            <div class="reply-head">
-              <span class="style-tag">{{ r.style }}</span>
-              <span v-if="i === 0" class="best-tag">首选</span>
-            </div>
-            <div class="reply-text">{{ r.text }}</div>
-            <div
-              v-if="r.quote"
-              class="reply-quote"
-              title="点击复制这句语录"
-              @click="copyQuote(r.quote)"
-            >
-              <span class="quote-mark">✦ 化用语录</span>
-              <span class="quote-body">{{ r.quote }}</span>
-            </div>
-            <div class="reply-actions">
-              <button class="ghost-btn small" @click="copyReply(r.text)">复制</button>
-              <button v-if="autoPaste" class="accent-btn small" @click="pasteReply(r.text)">粘贴发送</button>
-            </div>
-          </div>
-        </section>
-
-        <div class="meta-line">
-          <span v-if="state.elapsedMs">用时 {{ (state.elapsedMs / 1000).toFixed(1) }}s</span>
-          <span v-if="state.title" class="meta-title">{{ state.title }}</span>
-          <button
-            v-if="!state.manual"
-            class="shot-btn"
-            :disabled="busy"
-            title="自动向上翻聊天记录,多截几张,把更早的对话也带上"
-            @click="loadMore"
-          >
-            ↑ 加载更多上下文
-          </button>
-        </div>
-      </template>
+        </template>
       </template>
     </main>
 
-    <footer class="footer">
-      <span class="footer-hint">按 <span class="kbd small">{{ hotkey }}</span> 随时重新识别</span>
-      <span class="footer-right">
-        <button class="footer-link" @click="enterPasteMode">粘贴文本</button>
-        <span v-if="toast" class="toast">{{ toast }}</span>
-      </span>
+    <footer class="foot">
+      <span class="foot-hint">按 <kbd class="mini-kbd">{{ hotkey }}</kbd> 重识</span>
+      <div class="foot-right">
+        <Transition name="fade-slide">
+          <span v-if="toast" class="toast">{{ toast }}</span>
+        </Transition>
+        <button class="foot-link" @click="enterPasteMode">粘贴文本</button>
+      </div>
     </footer>
   </div>
 </template>
@@ -329,519 +369,569 @@ const appLabel = computed(() => state.value.app || '')
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 24px 60px rgba(20, 20, 18, 0.24);
 }
 
-.header {
+/* 顶栏 */
+.top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px 10px;
+  padding: 13px 14px 10px 16px;
   -webkit-app-region: drag;
-  background: var(--surface);
+  background: var(--paper);
 }
-
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
-
-.logo {
+.seal {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--seal);
+  color: #fff;
+  font-family: 'SimSun', 'Songti SC', serif;
+  font-size: 14px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  line-height: 1;
+  padding-top: 1px;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
 }
-
 .brand-name {
-  font-weight: 700;
   font-size: 14px;
-  letter-spacing: 0.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--ink);
 }
-
 .app-chip {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  white-space: nowrap;
-}
-
-.header-actions {
-  display: flex;
-  gap: 4px;
-  -webkit-app-region: no-drag;
-}
-
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  transition: background 0.15s, color 0.15s;
-}
-.icon-btn:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-.icon-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-/* 内容超出时让面板滚动,而不是把子块(截图/回复卡片)压扁 */
-.body > * {
-  flex: none;
-}
-
-.state-idle {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 12px;
-  padding: 20px;
-}
-.idle-ring {
-  width: 108px;
-  height: 108px;
-  border-radius: 50%;
-  background: var(--surface);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: inset 0 0 0 1px var(--surface-3);
-}
-.idle-title {
-  margin: 6px 0 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-.idle-desc {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: 13px;
-  line-height: 1.6;
-  max-width: 280px;
-}
-
-.kbd {
-  display: inline-block;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-}
-.kbd.small {
-  padding: 2px 6px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.primary-btn {
-  border: none;
-  border-radius: 8px;
-  padding: 10px 26px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 14px;
-  font-weight: 700;
-  transition: filter 0.15s;
-}
-.primary-btn:hover {
-  filter: brightness(1.08);
-}
-
-.state-busy {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  color: var(--text-dim);
-}
-.spinner {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 3px solid var(--surface-3);
-  border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.busy-text {
-  font-size: 14px;
-  color: var(--text);
-}
-.busy-sub {
-  font-size: 12px;
-  color: var(--text-faint);
-  max-width: 320px;
-  text-align: center;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-2);
+  background: var(--paper-2);
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.tools {
+  display: flex;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+.tool-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+}
+.tool-btn:hover:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.tool-btn:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
-.state-error {
+/* 主体 */
+.body {
   flex: 1;
+  overflow-y: auto;
+  padding: 8px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.body > * {
+  flex: none;
+}
+.center-state {
+  flex: 1;
+}
+
+/* 通用按钮 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 16px;
+  letter-spacing: 0.3px;
+}
+.btn-ink {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn-ink:hover:not(:disabled) {
+  background: #2c2e28;
+}
+.btn-paper {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.btn-paper:hover:not(:disabled) {
+  background: #e0ded5;
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--ink-2);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.btn-sm {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.btn-text {
+  font-size: 12px;
+  color: var(--ink-2);
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.btn-text:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.link-btn {
+  font-size: 12px;
+  color: var(--ink-2);
+  padding: 3px 7px;
+  border-radius: 5px;
+}
+.link-btn:hover:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--seal);
+}
+
+/* 空闲 */
+.center-state {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
   text-align: center;
-  padding: 20px;
+  gap: 14px;
+  padding: 24px 16px 40px;
 }
-.error-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(239, 107, 107, 0.15);
-  color: var(--danger);
+.kbd-plate {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 12px 22px;
+  background: var(--sheet);
+  color: var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 2px 0 rgba(26, 27, 24, 0.12), 0 10px 24px rgba(26, 27, 24, 0.06);
+}
+.hero-title {
+  margin: 8px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.hero-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink-3);
+  max-width: 280px;
+}
+.hero-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  width: 200px;
+}
+.hero-actions .btn {
+  padding: 10px 16px;
+}
+
+/* 忙碌 */
+.busy-state {
+  padding: 14px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.busy-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  font-weight: 800;
+  gap: 10px;
+}
+.dot-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--seal);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+.busy-msg {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.busy-sub {
+  margin: 0 0 8px 18px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.sk-card {
+  background: var(--white);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sk-line {
+  height: 11px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--tint) 25%, #e6e3da 50%, var(--tint) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.w-40 { width: 40%; }
+.w-35 { width: 35%; }
+.w-45 { width: 45%; }
+.w-90 { width: 90%; }
+.w-80 { width: 80%; }
+.w-70 { width: 70%; }
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* 错误 */
+.error-state {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+.error-block {
+  background: var(--white);
+  border-radius: 10px;
+  padding: 14px 14px 14px 16px;
+  box-shadow: inset 3px 0 0 var(--seal);
+}
+.error-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--seal);
+  letter-spacing: 2px;
 }
 .error-text {
-  color: var(--text-dim);
+  margin: 8px 0 14px;
   font-size: 13px;
-  line-height: 1.6;
-  max-width: 300px;
+  line-height: 1.7;
+  color: var(--ink-2);
 }
 .error-actions {
   display: flex;
   gap: 8px;
 }
 
-.transcript {
-  background: var(--surface);
-  border-radius: 8px;
+/* 折叠卡片 */
+.fold-card {
+  background: var(--white);
+  border-radius: 10px;
   overflow: hidden;
+  box-shadow: 0 1px 3px rgba(26, 27, 24, 0.04);
 }
-.transcript-head {
+.fold-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-right: 10px;
+  padding-right: 12px;
 }
-.transcript-toggle {
+.fold-main {
   flex: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 9px 12px;
-  border: none;
+  gap: 8px;
+  padding: 10px 12px;
   background: transparent;
-  color: var(--text-dim);
-  font-size: 12px;
+  text-align: left;
 }
-.shot-btn {
-  flex: none;
-  border: none;
-  border-radius: 5px;
-  padding: 4px 8px;
-  background: var(--surface-3);
-  color: var(--text-dim);
+.fold-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.count-chip {
   font-size: 11px;
-  white-space: nowrap;
+  color: var(--ink-3);
+  background: var(--tint);
+  padding: 1px 6px;
+  border-radius: 4px;
 }
-.shot-btn:hover {
-  background: #323947;
-  color: var(--text);
+.chev {
+  font-size: 11px;
+  color: var(--ink-3);
+  transition: transform 200ms var(--ease-out);
+  margin-left: 2px;
 }
-.shot-wrap {
-  padding: 0 12px 12px;
+.chev.open {
+  transform: rotate(180deg);
+}
+.fold-side {
+  font-size: 11.5px;
+  color: var(--ink-2);
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--tint);
+}
+.fold-side:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.fold-hint {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+
+.bubbles {
+  padding: 2px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.b-row {
+  display: flex;
+}
+.b-row.me {
+  justify-content: flex-end;
+}
+.b-bubble {
+  max-width: 84%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-word;
+  user-select: text;
+  background: var(--tint);
+  color: var(--ink-2);
+}
+.b-row.me .b-bubble {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+.shot-stack {
+  padding: 2px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .shot-img {
   display: block;
   width: 100%;
-  max-height: 260px;
+  max-height: 240px;
   object-fit: contain;
-  border-radius: 6px;
-  background: #0b0d10;
+  border-radius: 8px;
+  background: var(--tint);
   cursor: zoom-in;
 }
-.shot-img + .shot-img {
-  margin-top: 8px;
-}
-.shot-hint {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-faint);
-  text-align: center;
-}
-.chevron {
-  transition: transform 0.15s;
-}
-.chevron.open {
-  transform: rotate(180deg);
-}
-.bubbles {
-  padding: 4px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
-  overflow-y: auto;
-  user-select: text;
-}
-.bubble {
-  max-width: 82%;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  word-break: break-word;
-}
-.bubble.them {
-  align-self: flex-start;
-  background: var(--surface-2);
-  color: var(--text-dim);
-}
-.bubble.me {
-  align-self: flex-end;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
 
-.analysis {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  background: var(--surface);
-  border-radius: 8px;
-  padding: 10px 12px;
+/* 局势 */
+.stance {
+  padding: 10px 14px 12px 16px;
+  background: var(--white);
+  border-radius: 10px;
+  box-shadow: inset 3px 0 0 var(--ink);
 }
-.analysis-label {
-  flex: none;
+.stance-label {
   font-size: 11px;
   font-weight: 700;
-  color: var(--warn);
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(240, 180, 41, 0.12);
+  letter-spacing: 2px;
+  color: var(--ink-3);
+  margin-bottom: 5px;
 }
-.analysis-text {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text);
+.stance-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink);
 }
 
+/* 语录参考 */
+.quote-list {
+  padding: 2px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.quote-row {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.quote-row:hover {
+  background: var(--tint);
+}
+.quote-kind {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  background: var(--tint);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-top: 2px;
+}
+.quote-body {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  user-select: text;
+}
+
+/* 回复卡片 */
 .replies {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 .reply-card {
-  background: var(--surface);
+  background: var(--white);
   border-radius: 10px;
-  padding: 12px;
-  transition: background 0.15s;
+  padding: 13px 14px 11px;
+  box-shadow: 0 1px 2px rgba(26, 27, 24, 0.04), 0 4px 14px rgba(26, 27, 24, 0.04);
+  transition: box-shadow 180ms var(--ease-out);
 }
 .reply-card:hover {
-  background: var(--surface-2);
+  box-shadow: 0 2px 4px rgba(26, 27, 24, 0.05), 0 8px 20px rgba(26, 27, 24, 0.07);
 }
-.reply-head {
+.card-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
 }
-.style-tag {
-  font-size: 11px;
+.index {
+  font-family: var(--font-serif);
+  font-size: 12px;
+  color: var(--ink-4);
   font-weight: 700;
-  color: var(--accent);
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: var(--accent-soft);
+  letter-spacing: 0.5px;
 }
-.best-tag {
-  font-size: 10px;
-  color: var(--warn);
-  padding: 2px 6px;
+.style-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  letter-spacing: 0.5px;
+}
+.best {
+  font-size: 10.5px;
+  color: var(--seal);
+  background: var(--seal-soft);
   border-radius: 4px;
-  background: rgba(240, 180, 41, 0.12);
+  padding: 1px 6px;
+  font-weight: 600;
 }
 .reply-text {
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: var(--text);
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--ink);
+  letter-spacing: 0.2px;
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
 }
-.reply-quote {
-  margin-top: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--text-dim);
-  white-space: normal;
-  word-break: break-word;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.reply-quote:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-.quote-mark {
-  color: var(--accent);
-  margin-right: 6px;
-}
-
-/* 北疯语录参考 */
-.quotes-ref {
-  background: var(--surface);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.quotes-list {
-  padding: 0 12px 10px;
+.used-quote {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--tint);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-.quote-item {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
+  gap: 3px;
   cursor: pointer;
-  border-radius: 6px;
-  padding: 3px 4px;
-  margin: -3px -4px;
-  transition: background 0.15s;
+  transition: background-color 150ms ease;
 }
-.quote-item:hover {
-  background: var(--surface-2);
+.used-quote:hover {
+  background: var(--paper-2);
 }
-.quote-item .style-tag {
-  flex: none;
-  margin-top: 2px;
+.used-mark {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--seal);
+  letter-spacing: 1px;
 }
-.quote-text {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-dim);
-}
-.reply-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 10px;
-  justify-content: flex-end;
-}
-
-.ghost-btn {
-  border: none;
-  border-radius: 6px;
-  padding: 7px 14px;
-  background: var(--surface-3);
-  color: var(--text-dim);
-  font-size: 13px;
-  transition: background 0.15s, color 0.15s;
-}
-.ghost-btn:hover {
-  background: #323947;
-  color: var(--text);
-}
-.accent-btn {
-  border: none;
-  border-radius: 6px;
-  padding: 7px 14px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 13px;
-  font-weight: 700;
-  transition: filter 0.15s;
-}
-.accent-btn:hover {
-  filter: brightness(1.08);
-}
-.ghost-btn.small,
-.accent-btn.small {
-  padding: 5px 11px;
+.used-text {
   font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.card-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
 }
 
-.meta-line {
+.meta-row {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  padding-top: 2px;
+}
+.meta-info {
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--ink-4);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .meta-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 190px;
 }
 
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  background: var(--surface);
-  font-size: 11px;
-  color: var(--text-faint);
-}
-.footer-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.footer-link {
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 11px;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-.footer-link:hover {
-  color: var(--accent);
-  background: var(--surface-3);
-}
-
-/* 手动粘贴聊天记录 */
+/* 手动粘贴 */
 .paste-view {
   flex: 1;
   display: flex;
@@ -849,15 +939,14 @@ const appLabel = computed(() => state.value.app || '')
   gap: 10px;
   min-height: 0;
 }
-.paste-head {
+.section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.paste-title {
+.section-title {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text);
 }
 .paste-area {
   flex: 1;
@@ -866,29 +955,70 @@ const appLabel = computed(() => state.value.app || '')
   resize: none;
   border: none;
   outline: none;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: var(--surface);
-  color: var(--text);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--white);
+  color: var(--ink);
   font-size: 13px;
-  line-height: 1.55;
-  user-select: text;
+  line-height: 1.65;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 160ms ease;
+}
+.paste-area:focus {
+  box-shadow: 0 0 0 2px rgba(196, 67, 43, 0.22);
 }
 .paste-area::placeholder {
-  color: var(--text-faint);
+  color: var(--ink-4);
 }
-.paste-actions {
+.paste-foot {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
 }
-.footer-hint {
+
+/* 底栏 */
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 16px;
+  background: var(--paper-2);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.foot-hint {
   display: flex;
   align-items: center;
   gap: 5px;
 }
-.toast {
-  color: var(--accent);
-  font-weight: 600;
+.mini-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  background: var(--sheet);
+  color: var(--ink-2);
+  border-radius: 4px;
 }
+.foot-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toast {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--seal);
+}
+.foot-link {
+  font-size: 11.5px;
+  color: var(--ink-2);
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+.foot-link:hover {
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+
 </style>
