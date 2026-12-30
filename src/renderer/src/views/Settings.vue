@@ -11,7 +11,8 @@ const cfg = reactive<WingmanConfig>({
   crop: { top: 0, bottom: 0, left: 0, right: 0 },
   maxContextMessages: 24,
   useQuotes: true,
-  vision: true
+  vision: true,
+  autoStart: false
 })
 
 const loaded = ref(false)
@@ -291,6 +292,13 @@ function fmtTime(t: number): string {
           <label class="switch">
             <input v-model="cfg.vision" type="checkbox" />
             <span>{{ cfg.vision ? '已开启' : '已关闭' }}</span>
+          </label>
+        </div>
+        <div class="field">
+          <label>开机自动启动(登录 Windows 后自动在托盘运行)</label>
+          <label class="switch">
+            <input v-model="cfg.autoStart" type="checkbox" />
+            <span>{{ cfg.autoStart ? '已开启' : '已关闭' }}</span>
           </label>
         </div>
       </div>

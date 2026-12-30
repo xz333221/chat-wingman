@@ -84,6 +84,8 @@ export interface WingmanConfig {
   useQuotes: boolean
   /** 截屏直传多模态模型(推荐):模型自己看截图判断谁是谁;不支持图片的模型自动退回本地 OCR 文本 */
   vision: boolean
+  /** 开机自动启动(写入 Windows 启动文件夹快捷方式) */
+  autoStart: boolean
 }
 
 /** 北疯小同学语录 */

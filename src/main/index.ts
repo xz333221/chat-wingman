@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -159,11 +159,48 @@ function iconPath(): string {
   return existsSync(p) ? p : ''
 }
 
+function iconIcoPath(): string {
+  const p = app.isPackaged
+    ? join(process.resourcesPath, 'resources', 'icon.ico')
+    : join(app.getAppPath(), 'resources', 'icon.ico')
+  return existsSync(p) ? p : ''
+}
+
 function showPanel(): void {
   if (!panelWin || panelWin.isDestroyed()) panelWin = createPanelWindow()
   positionPanel()
   panelWin.showInactive()
   panelWin.setAlwaysOnTop(true, 'screen-saver')
+}
+
+function startupDir(): string {
+  return join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')
+}
+
+/** 开机自启:在启动文件夹里写入/删除快捷方式(打包版用系统登录项) */
+function applyAutoStart(enabled: boolean): void {
+  try {
+    if (app.isPackaged) {
+      app.setLoginItemSettings({ openAtLogin: !!enabled, name: '聊天军师', path: process.execPath })
+      return
+    }
+    const lnk = join(startupDir(), 'ChatStrategist.lnk')
+    if (enabled) {
+      mkdirSync(startupDir(), { recursive: true })
+      shell.writeShortcutLink(lnk, 'create', {
+        target: process.execPath,
+        args: `"${app.getAppPath()}"`,
+        cwd: app.getAppPath(),
+        description: '聊天军师 ChatStrategist（开机自启）',
+        icon: iconIcoPath() || iconPath() || process.execPath,
+        iconIndex: 0
+      })
+    } else if (existsSync(lnk)) {
+      rmSync(lnk, { force: true })
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 function registerHotkey(accel: string): string | null {
@@ -541,6 +578,7 @@ function setupIpc(): void {
   ipcMain.handle('wingman:set-config', (_e, cfg: WingmanConfig): SaveConfigResult => {
     const saved = saveConfig(cfg)
     const hotkeyError = registerHotkey(saved.hotkey)
+    applyAutoStart(saved.autoStart)
     return { ok: !hotkeyError, hotkeyError: hotkeyError || undefined, config: saved }
   })
 
@@ -650,6 +688,7 @@ if (!gotLock) {
     createTray()
     const cfg = loadConfig()
     registerHotkey(cfg.hotkey)
+    applyAutoStart(cfg.autoStart)
     if (!isModelConfigured(cfg.model)) {
       createSettingsWindow()
     }
