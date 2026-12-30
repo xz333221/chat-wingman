@@ -59,6 +59,12 @@ async function copyReply(text: string): Promise<void> {
   flash('已复制到剪贴板')
 }
 
+async function copyQuote(text?: string): Promise<void> {
+  if (!text) return
+  await window.wingman.copy(text)
+  flash('已复制语录')
+}
+
 async function pasteReply(text: string): Promise<void> {
   const r = await window.wingman.paste(text)
   if (r.pasted) flash('已粘贴到聊天窗口')
@@ -255,7 +261,13 @@ const appLabel = computed(() => state.value.app || '')
             <span class="chevron" :class="{ open: showQuotes }">▾</span>
           </button>
           <div v-if="showQuotes" class="quotes-list">
-            <div v-for="(q, i) in state.quotes" :key="i" class="quote-item">
+            <div
+              v-for="(q, i) in state.quotes"
+              :key="i"
+              class="quote-item"
+              title="点击复制"
+              @click="copyQuote(q.text)"
+            >
               <span class="style-tag">{{ q.kind }}</span>
               <span class="quote-text">{{ q.text }}</span>
             </div>
@@ -269,7 +281,15 @@ const appLabel = computed(() => state.value.app || '')
               <span v-if="i === 0" class="best-tag">首选</span>
             </div>
             <div class="reply-text">{{ r.text }}</div>
-            <div v-if="r.quote" class="reply-quote" :title="r.quote">✦ 化用语录：{{ r.quote }}</div>
+            <div
+              v-if="r.quote"
+              class="reply-quote"
+              title="点击复制这句语录"
+              @click="copyQuote(r.quote)"
+            >
+              <span class="quote-mark">✦ 化用语录</span>
+              <span class="quote-body">{{ r.quote }}</span>
+            </div>
             <div class="reply-actions">
               <button class="ghost-btn small" @click="copyReply(r.text)">复制</button>
               <button v-if="autoPaste" class="accent-btn small" @click="pasteReply(r.text)">粘贴发送</button>
@@ -693,10 +713,19 @@ const appLabel = computed(() => state.value.app || '')
   background: var(--surface-2);
   font-size: 11.5px;
   line-height: 1.5;
-  color: var(--text-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--text-dim);
+  white-space: normal;
+  word-break: break-word;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.reply-quote:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.quote-mark {
+  color: var(--accent);
+  margin-right: 6px;
 }
 
 /* 北疯语录参考 */
@@ -715,6 +744,14 @@ const appLabel = computed(() => state.value.app || '')
   display: flex;
   gap: 8px;
   align-items: flex-start;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 3px 4px;
+  margin: -3px -4px;
+  transition: background 0.15s;
+}
+.quote-item:hover {
+  background: var(--surface-2);
 }
 .quote-item .style-tag {
   flex: none;
